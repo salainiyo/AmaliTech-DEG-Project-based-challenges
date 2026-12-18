@@ -26,6 +26,12 @@ variable "allowed_ssh_cidr" {
   type        = string
 }
 
+variable "ec2_instance_type" {
+  description = "Instance type for the public web server."
+  type        = string
+  default     = "t2.micro"
+}
+
 variable "db_username" {
   description = "Master username for the RDS instance."
   type        = string
