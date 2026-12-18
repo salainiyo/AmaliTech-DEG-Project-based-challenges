@@ -1,6 +1,7 @@
 services:
   api:
     build: .
+    image: ${IMAGE_NAME:-kora-api:local}
     ports:
       - "${PORT:-3000}:3000"
     env_file:

@@ -1,89 +1,107 @@
-name: Build and deploy pipeline
+name: Build and Deploy Pipeline
 
 on:
-    push:
-        branches:
-            - main
+  push:
+    branches:
+      - main
 
 env:
-    REGISTRY: ghcr.io
-    IMAGE_NAME: ${{ github.repository }}
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-    test_and_deploy:
-        name: Test, Build and Deploy
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-            packages: write
+  test-and-deploy:
+    name: Test, Build, and Deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
-        steps:
-            - name: checkout_code
-              uses: actions/checkout@v4
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-            - name: Setup Node.js
-              uses: actions/setup-node@v4
-              with:
-                node-version: '22'
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
-            - name: Install dependencies and run tests
-              run: |
-                  cd app
-                  npm ci
-                  npm test
+      - name: Install dependencies and run tests
+        run: |
+          cd app
+          npm ci
+          npm test
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+
+      - name: Deploy to AWS via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.AWS_HOST }}
+          username: ${{ secrets.AWS_USER }}
+          key: ${{ secrets.AWS_SSH_KEY }}
+          script: |
+            cd ~
+            # 1. Clone or pull the latest code to ensure docker-compose.yml and .env are present
+            if [ -d "deployready" ]; then
+              cd deployready
+              git pull origin main
+            else
+              git clone https://github.com/${{ github.repository }}.git deployready
+              cd deployready
+            fi
+
+            # 2. Create .env from example if it doesn't exist
+            if [ ! -f .env ]; then
+              cp .env.example .env
+            fi
+
+            # 3. Login to GHCR on the server
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+            # 4. Backup current image for potential rollback
+            docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
+
+            # 5. Pull the new image and deploy
+            export IMAGE_NAME=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            docker compose pull
+            docker compose up -d
+
+            # 6. Wait for app to boot
+            sleep 5
+
+            # 7. HEALTH CHECK & ROLLBACK
+            if ! curl -f -s http://localhost:3000/health; then
+              echo "Health check failed! Rolling back..."
+              docker compose down
+              
+              # Remove broken image
+              docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest || true
+              
+              # Promote previous image
+              docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+              
+              # Start old version
+              docker compose up -d
+              
+              echo "Rolled back to previous version."
+              exit 1
+            fi
+
+            echo "Deployment successful and health check passed!"
             
-            - name: Login to github container registry
-              uses: docker/login-action@v3
-              with:
-                registry: ${{ env.REGISTRY }}
-                username: ${{ github.actor }}
-                password: ${{ secrets.GITHUB_TOKEN }}
-
-            - name: Deploy to AWS via SSH
-              uses: appleboy/ssh-action@v1
-              with:
-                host: ${{ secrets.AWS_HOST }}
-                username: ${{ secrets.AWS_USER }}
-                key: ${{ secrets.AWS_SSH_KEY }}
-                script: |
-                    # Navigate to the deployment directory on the server
-                    cd ~/deployready
-                    
-                    # Login to the registry on the server
-                    echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-                    
-                    # Backup the current running image as 'previous' for potential rollback
-                    docker tag deployready-api:latest deployready-api:previous || true
-                    
-                    # Pull the new image
-                    docker compose pull
-                    
-                    # Start the new version
-                    docker compose up -d
-                    
-                    # Wait a few seconds for the app to boot
-                    sleep 5
-                    
-                    # HEALTH CHECK: If this fails, execute the rollback block
-                    if ! curl -f -s http://localhost:3000/health; then
-                    echo "Error: Health check failed! Rolling back..."
-                    docker compose down
-                    
-                    # Remove the broken new image
-                    docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest || true
-                    
-                    # Promote the 'previous' image back to 'latest'
-                    docker tag deployready-api:previous ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-                    
-                    # Start the old, stable version
-                    docker compose up -d
-                    
-                    echo "Rolled back to previous version."
-                    exit 1 # This fails the GitHub Actions workflow, alerting the team
-                    fi
-                    
-                    echo "Deployment successful and health check passed!"
-                    
-                    # Clean up the backup image to save server disk space
-                    docker rmi deployready-api:previous || true
+            # Clean up backup image
+            docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
 
