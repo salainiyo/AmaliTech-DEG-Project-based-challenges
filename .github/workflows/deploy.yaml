@@ -8,6 +8,7 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  INSTANCE_ID: i-00abc02ba6541fd69 # Replace if your instance ID is different
 
 jobs:
   test-and-deploy:
@@ -16,6 +17,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # Required for AWS authentication if using OIDC, but we will use CLI with secrets for simplicity
 
     steps:
       - name: Checkout code
@@ -46,62 +48,93 @@ jobs:
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
 
-      - name: Deploy to AWS via SSH
-        uses: appleboy/ssh-action@v1
+      - name: Configure AWS CLI
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          host: ${{ secrets.AWS_HOST }}
-          username: ${{ secrets.AWS_USER }}
-          key: ${{ secrets.AWS_SSH_KEY }}
-          script: |
-            cd ~
-            # 1. Clone or pull the latest code to ensure docker-compose.yml and .env are present
-            if [ -d "deployready" ]; then
-              cd deployready
-              git pull origin main
-            else
-              git clone https://github.com/${{ github.repository }}.git deployready
-              cd deployready
-            fi
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-north-1
 
-            # 2. Create .env from example if it doesn't exist
-            if [ ! -f .env ]; then
-              cp .env.example .env
-            fi
+      - name: Deploy via AWS SSM
+        run: |
+          # Create the deployment script
+          cat << 'EOF' > deploy-script.sh
+          #!/bin/bash
+          set -e
+          cd ~
+          
+          # 1. Clone or pull the latest code
+          if [ -d "deployready" ]; then
+            cd deployready
+            git pull origin main
+          else
+            git clone https://github.com/${{ github.repository }}.git deployready
+            cd deployready
+          fi
 
-            # 3. Login to GHCR on the server
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          # 2. Ensure .env exists
+          if [ ! -f .env ]; then
+            cp .env.example .env
+          fi
 
-            # 4. Backup current image for potential rollback
-            docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
+          # 3. Login to GHCR
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-            # 5. Pull the new image and deploy
-            export IMAGE_NAME=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-            docker compose pull
+          # 4. Backup current image
+          docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
+
+          # 5. Pull and deploy
+          export IMAGE_NAME=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          docker compose pull
+          docker compose up -d
+
+          # 6. Wait for app to boot
+          sleep 5
+
+          # 7. Health Check & Rollback
+          if ! curl -f -s http://localhost:3000/health; then
+            echo "Health check failed! Rolling back..."
+            docker compose down
+            docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest || true
+            docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
             docker compose up -d
+            echo "Rolled back to previous version."
+            exit 1
+          fi
 
-            # 6. Wait for app to boot
-            sleep 5
+          echo "Deployment successful and health check passed!"
+          docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
+          EOF
 
-            # 7. HEALTH CHECK & ROLLBACK
-            if ! curl -f -s http://localhost:3000/health; then
-              echo "Health check failed! Rolling back..."
-              docker compose down
-              
-              # Remove broken image
-              docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest || true
-              
-              # Promote previous image
-              docker tag ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-              
-              # Start old version
-              docker compose up -d
-              
-              echo "Rolled back to previous version."
+          # Send the command to the EC2 instance via SSM
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "${{ env.INSTANCE_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=$(cat deploy-script.sh | jq -R -s '.')" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "Command sent with ID: $COMMAND_ID"
+
+          # Wait for the command to finish and check status
+          for i in {1..30}; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "${{ env.INSTANCE_ID }}" \
+              --query 'Status' \
+              --output text)
+            
+            if [ "$STATUS" = "Success" ]; then
+              echo "SSM Command executed successfully!"
+              aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "${{ env.INSTANCE_ID }}" --query 'StandardOutputContent' --output text
+              exit 0
+            elif [ "$STATUS" = "Failed" ] || [ "$STATUS" = "TimedOut" ] || [ "$STATUS" = "Cancelled" ]; then
+              echo "SSM Command failed with status: $STATUS"
+              aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "${{ env.INSTANCE_ID }}" --query 'StandardErrorContent' --output text
               exit 1
             fi
-
-            echo "Deployment successful and health check passed!"
-            
-            # Clean up backup image
-            docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:previous || true
-
+            echo "Waiting for SSM command to complete... ($STATUS)"
+            sleep 10
+          done
+          echo "SSM Command timed out."
+          exit 1
