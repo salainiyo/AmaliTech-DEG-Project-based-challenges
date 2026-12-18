@@ -3,11 +3,11 @@
 ## Logging
 
 - The app writes structured startup/error output to stdout, which Docker captures through the `json-file` logging driver.
-- `docker-compose.yaml` sets rotation (`max-size: 10m`, `max-file: 3`) to avoid unbounded disk growth on the EC2 host.
+- `docker-compose.yml` sets rotation (`max-size: 10m`, `max-file: 3`) to avoid unbounded disk growth on the EC2 host.
 - Review logs with:
 
 ```bash
-cd ~/deployready
+cd ~/deployready/dev-ops/DeployReady
 docker compose logs -f api
 docker compose logs --since 1h api
 ```

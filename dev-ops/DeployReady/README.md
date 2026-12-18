@@ -10,7 +10,7 @@ Developer push to main
         v
 GitHub Actions
   1. npm ci && npm test
-  2. docker build -> ghcr.io/salainiyo/deployready:latest
+  2. docker build -> ghcr.io/salainiyo/amalitech-deg-project-based-challenges:latest
   3. aws ssm send-command (AWS-RunShellScript)
         |
         v
@@ -32,7 +32,10 @@ EC2 instance (eu-north-1, t3.micro)
 
 ## Run locally
 
+From the repository root:
+
 ```bash
+cd dev-ops/DeployReady
 cp .env.example .env
 docker compose up --build
 curl http://localhost:3000/health
@@ -43,19 +46,19 @@ The app is also exposed on host port 80 by Compose: `curl http://localhost:80/he
 Tests:
 
 ```bash
-cd app
+cd dev-ops/DeployReady/app
 npm ci
 npm test
 ```
 
 ## Repository layout
 
-- `app/` - Node.js API and Jest/Supertest tests
-- `Dockerfile` - production image, runs as non-root `node` user
-- `docker-compose.yaml` - service definition, port 80/3000 mappings, healthcheck, log rotation
-- `.github/workflows/deploy.yml` - test, build, push, SSM deploy, health check, rollback
-- `DEPLOYMENT.md` - AWS infrastructure and deployment details
-- `OBSERVABILITY.md` - logging, health checks, alerting, and failure playbook
+- `dev-ops/DeployReady/app/` - Node.js API and Jest/Supertest tests
+- `dev-ops/DeployReady/Dockerfile` - production image, runs as non-root `node` user
+- `dev-ops/DeployReady/docker-compose.yml` - service definition, port 80/3000 mappings, healthcheck, log rotation
+- `.github/workflows/deploy.yml` (repository root) - test, build, push, SSM deploy, health check, rollback; the workflow targets the `dev-ops/DeployReady` app directory
+- `dev-ops/DeployReady/DEPLOYMENT.md` - AWS infrastructure and deployment details
+- `dev-ops/DeployReady/OBSERVABILITY.md` - logging, health checks, alerting, and failure playbook
 
 ## Live service
 

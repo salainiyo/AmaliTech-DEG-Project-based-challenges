@@ -23,14 +23,14 @@ I chose EC2 because the assignment requires a virtual machine, Docker, a restric
 
 ## 3. Docker and image pull
 
-The GitHub Actions workflow (`.github/workflows/deploy.yml`) runs on every push to `main`:
+The GitHub Actions workflow (`.github/workflows/deploy.yml` at the repository root) runs on every push to `main`:
 
 1. Runs `npm ci` and `npm test` in `app/`.
-2. Builds the Docker image from the root `Dockerfile` and pushes `ghcr.io/salainiyo/deployready:latest` to GitHub Container Registry using the workflow's `GITHUB_TOKEN`.
+2. Builds the Docker image from `dev-ops/DeployReady/Dockerfile` (context `dev-ops/DeployReady`) and pushes `ghcr.io/salainiyo/amalitech-deg-project-based-challenges:latest` to GitHub Container Registry using the workflow's `GITHUB_TOKEN`.
 3. Sends a shell script to the EC2 instance through AWS SSM `SendCommand` using the dedicated `deployready-pipeline` IAM user, whose only permissions are:
    - `ssm:SendCommand` on instance `i-00abc02ba6541fd69` and document `AWS-RunShellScript`
    - `ssm:GetCommandInvocation` to poll command status
-4. On the EC2 host, the script pulls the repository, logs in to GHCR, tags the current image as `:previous`, runs `docker compose pull` and `docker compose up -d`, then checks `http://localhost:80/health`.
+4. On the EC2 host, the script pulls the repository from GitHub, enters `dev-ops/DeployReady`, logs in to GHCR, tags the current image as `:previous`, runs `docker compose pull` and `docker compose up -d`, then checks `http://localhost:80/health`.
 5. If the health check fails, it stops the stack, restores the `:previous` image tag, brings the stack back up, and fails the workflow.
 
 GitHub repository secrets used: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (dedicated pipeline user). No keys, `.env`, or `.pem` files are committed.
@@ -40,7 +40,7 @@ GitHub repository secrets used: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` 
 On the instance (via SSM Session Manager or SSH from the allowed IP):
 
 ```bash
-cd ~/deployready
+cd ~/deployready/dev-ops/DeployReady
 docker compose ps
 docker inspect --format '{{.State.Health.Status}}' $(docker compose ps -q api)
 curl -i http://localhost:80/health
@@ -57,7 +57,7 @@ curl -i http://13.62.99.56/health
 ## 5. View application logs
 
 ```bash
-cd ~/deployready
+cd ~/deployready/dev-ops/DeployReady
 docker compose logs -f api          # follow logs
 docker compose logs --tail=200 api  # recent logs
 ```
