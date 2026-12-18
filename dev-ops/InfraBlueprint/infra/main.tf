@@ -8,14 +8,20 @@ terraform {
     }
   }
 
-  # Uncomment and configure once your S3 backend bucket exists.
-  # backend "s3" {
-  #   bucket = "your-terraform-state-bucket"
-  #   key    = "vela-payments/terraform.tfstate"
-  #   region = var.aws_region
-  # }
+  backend "s3" {
+    bucket       = "vela-tfstate-613580718689"
+    key          = "vela-payments/terraform.tfstate"
+    region       = "eu-north-1"
+    use_lockfile = true
+  }
 }
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project = "vela-payments"
+    }
+  }
 }
