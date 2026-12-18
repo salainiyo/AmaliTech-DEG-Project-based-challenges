@@ -20,20 +20,24 @@ jobs:
       id-token: write # Required for AWS authentication if using OIDC, but we will use CLI with secrets for simplicity
 
     steps:
+      # Check out the repository on the runner
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Install the Node.js runtime used by the app
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
+      # Install dependencies and run the automated test suite
       - name: Install dependencies and run tests
         run: |
           cd app
           npm ci
           npm test
 
+      # Authenticate to GitHub Container Registry with the workflow token
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -41,6 +45,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Build the container image and push the latest tag to GHCR
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
@@ -48,6 +53,7 @@ jobs:
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
 
+      # Configure AWS credentials for the deployment step
       - name: Configure AWS CLI
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -55,6 +61,7 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: eu-north-1
 
+      # Run the deploy, health check, and rollback script on EC2 via SSM
       - name: Deploy via AWS SSM
         run: |
           # Create the deployment script
@@ -92,7 +99,7 @@ jobs:
           sleep 5
 
           # 7. Health Check & Rollback
-          if ! curl -f -s http://localhost:3000/health; then
+          if ! curl -f -s http://localhost:80/health; then
             echo "Health check failed! Rolling back..."
             docker compose down
             docker rmi ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest || true
