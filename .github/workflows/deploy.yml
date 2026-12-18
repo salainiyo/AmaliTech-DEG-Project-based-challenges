@@ -92,8 +92,8 @@ jobs:
             cp .env.example .env
           fi
 
-          # 3. Login to GHCR
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          # 3. Ensure pulls work anonymously from the public GHCR package
+          docker logout ghcr.io || true
 
           # 4. Backup current image
           docker tag ${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:latest ${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:previous || true
