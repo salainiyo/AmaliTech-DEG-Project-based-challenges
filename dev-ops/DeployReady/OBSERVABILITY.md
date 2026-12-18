@@ -21,7 +21,7 @@ docker compose logs --since 1h api
 3. **CloudWatch alarms** - Two alarms publish to SNS topic `deployready-alerts` in `eu-north-1`:
    - `deployready-ec2-status-check`: EC2 `StatusCheckFailed >= 1` for 2 consecutive minutes.
    - `deployready-high-cpu`: EC2 `CPUUtilization > 80%` for 10 minutes.
-   - To receive email notifications, subscribe an address (and confirm the email):
+   - No personal email subscription is attached to the SNS topic for this project; the alarms are still active signals visible in the CloudWatch console. To add notifications later, subscribe and confirm an endpoint:
 
 ```bash
 aws sns subscribe \
