@@ -44,6 +44,18 @@ variable "db_password" {
   sensitive   = true
 }
 
+variable "db_name" {
+  description = "Initial database name created on the RDS instance."
+  type        = string
+  default     = "vela"
+}
+
+variable "db_instance_class" {
+  description = "Instance class for the RDS PostgreSQL instance."
+  type        = string
+  default     = "db.t3.micro"
+}
+
 variable "s3_bucket_name" {
   description = "Globally unique name for the S3 static assets bucket."
   type        = string
