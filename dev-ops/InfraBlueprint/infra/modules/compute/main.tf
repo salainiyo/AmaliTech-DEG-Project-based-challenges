@@ -1,7 +1,7 @@
 resource "aws_security_group" "web" {
   name        = "web-sg"
   description = "Allow HTTP/HTTPS from anywhere and SSH from a trusted IP"
-  vpc_id      = aws_vpc.main.id
+  vpc_id      = var.vpc_id
 
   ingress {
     description = "HTTP from internet"
@@ -90,8 +90,8 @@ resource "aws_iam_role_policy" "web_s3" {
           "s3:PutObject"
         ]
         Resource = [
-          "arn:aws:s3:::${var.s3_bucket_name}",
-          "arn:aws:s3:::${var.s3_bucket_name}/*"
+          var.s3_bucket_arn,
+          "${var.s3_bucket_arn}/*"
         ]
       }
     ]
@@ -109,8 +109,8 @@ resource "aws_iam_instance_profile" "web" {
 
 resource "aws_instance" "web" {
   ami                    = data.aws_ami.amazon_linux_2023.id
-  instance_type          = var.ec2_instance_type
-  subnet_id              = aws_subnet.public[0].id
+  instance_type          = var.instance_type
+  subnet_id              = var.public_subnet_id
   vpc_security_group_ids = [aws_security_group.web.id]
   iam_instance_profile   = aws_iam_instance_profile.web.name
 

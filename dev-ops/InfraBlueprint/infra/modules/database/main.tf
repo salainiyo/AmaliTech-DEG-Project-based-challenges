@@ -1,14 +1,14 @@
 resource "aws_security_group" "db" {
   name        = "db-sg"
   description = "Allow PostgreSQL only from the web security group"
-  vpc_id      = aws_vpc.main.id
+  vpc_id      = var.vpc_id
 
   ingress {
     description     = "PostgreSQL from web-sg"
     from_port       = 5432
     to_port         = 5432
     protocol        = "tcp"
-    security_groups = [aws_security_group.web.id]
+    security_groups = [var.web_security_group_id]
   }
 
   tags = {
@@ -18,7 +18,7 @@ resource "aws_security_group" "db" {
 
 resource "aws_db_subnet_group" "main" {
   name       = "vela-db-subnet-group"
-  subnet_ids = aws_subnet.private[*].id
+  subnet_ids = var.private_subnet_ids
 
   tags = {
     Name = "vela-db-subnet-group"
@@ -29,7 +29,7 @@ resource "aws_db_instance" "main" {
   identifier             = "vela-db"
   engine                 = "postgres"
   engine_version         = "15"
-  instance_class         = var.db_instance_class
+  instance_class         = var.instance_class
   allocated_storage      = 20
   db_name                = var.db_name
   username               = var.db_username
