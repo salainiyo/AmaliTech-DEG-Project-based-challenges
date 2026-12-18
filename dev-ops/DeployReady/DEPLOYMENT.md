@@ -25,7 +25,7 @@ I chose EC2 because the assignment requires a virtual machine, Docker, a restric
 
 The GitHub Actions workflow (`.github/workflows/deploy.yml` at the repository root) runs on every push to `main`:
 
-1. Runs `npm ci` and `npm test` in `app/`.
+1. Runs `npm ci` and `npm test` in `dev-ops/DeployReady/app/`.
 2. Builds the Docker image from `dev-ops/DeployReady/Dockerfile` (context `dev-ops/DeployReady`) and pushes `ghcr.io/salainiyo/amalitech-deg-project-based-challenges:latest` to GitHub Container Registry using the workflow's `GITHUB_TOKEN`. The package is public, so only the Actions job authenticates to push.
 3. Sends a shell script to the EC2 instance through AWS SSM `SendCommand` using the dedicated `deployready-pipeline` IAM user, whose only permissions are:
    - `ssm:SendCommand` on instance `i-00abc02ba6541fd69` and document `AWS-RunShellScript`
