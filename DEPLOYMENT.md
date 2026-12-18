@@ -1,0 +1,70 @@
+# Deployment
+
+## 1. Cloud provider and service
+
+**Provider:** AWS (region `eu-north-1`)
+
+**Service:** A single EC2 instance (`t3.micro`, Ubuntu) running Docker and Docker Compose.
+
+I chose EC2 because the assignment requires a virtual machine, Docker, a restrictive security group, and a public `/health` endpoint. EC2 also integrates natively with SSM, which lets the pipeline deploy without opening SSH to GitHub runners.
+
+- Instance ID: `i-00abc02ba6541fd69`
+- Public IP: `13.62.99.56`
+- Security group: `kora-sg` (`sg-05088db05f33078b5`)
+  - Inbound TCP 80 from `0.0.0.0/0` (public HTTP)
+  - Inbound TCP 22 from `41.186.137.218/32` only (maintainer troubleshooting; not open to the world)
+
+## 2. Virtual machine setup
+
+1. Launched an Ubuntu EC2 `t3.micro` instance with a public IPv4 address and the `kora-sg` security group.
+2. Installed Docker Engine and the Docker Compose plugin, and enabled Docker on boot.
+3. Attached an IAM instance profile with the AWS-managed `AmazonSSMManagedInstanceCore` policy so the SSM agent can receive deployment commands.
+4. Set the application port to 3000 in `.env` on the host (`PORT=3000`). Compose publishes host ports 80 and 3000 to the container.
+
+## 3. Docker and image pull
+
+The GitHub Actions workflow (`.github/workflows/deploy.yml`) runs on every push to `main`:
+
+1. Runs `npm ci` and `npm test` in `app/`.
+2. Builds the Docker image from the root `Dockerfile` and pushes `ghcr.io/salainiyo/deployready:latest` to GitHub Container Registry using the workflow's `GITHUB_TOKEN`.
+3. Sends a shell script to the EC2 instance through AWS SSM `SendCommand` using the dedicated `deployready-pipeline` IAM user, whose only permissions are:
+   - `ssm:SendCommand` on instance `i-00abc02ba6541fd69` and document `AWS-RunShellScript`
+   - `ssm:GetCommandInvocation` to poll command status
+4. On the EC2 host, the script pulls the repository, logs in to GHCR, tags the current image as `:previous`, runs `docker compose pull` and `docker compose up -d`, then checks `http://localhost:80/health`.
+5. If the health check fails, it stops the stack, restores the `:previous` image tag, brings the stack back up, and fails the workflow.
+
+GitHub repository secrets used: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (dedicated pipeline user). No keys, `.env`, or `.pem` files are committed.
+
+## 4. Check if the container is running
+
+On the instance (via SSM Session Manager or SSH from the allowed IP):
+
+```bash
+cd ~/deployready
+docker compose ps
+docker inspect --format '{{.State.Health.Status}}' $(docker compose ps -q api)
+curl -i http://localhost:80/health
+```
+
+From outside:
+
+```bash
+curl -i http://13.62.99.56/health
+# HTTP/1.1 200 OK
+# {"status":"ok"}
+```
+
+## 5. View application logs
+
+```bash
+cd ~/deployready
+docker compose logs -f api          # follow logs
+docker compose logs --tail=200 api  # recent logs
+```
+
+Compose configures the `json-file` driver with `max-size: 10m` and `max-file: 3`, so logs are rotated automatically. See `OBSERVABILITY.md` for monitoring and failure playbook details.
+
+## Notes
+
+- The pipeline uses `:latest` plus a local `:previous` image tag for rollback.
+- The EC2 public IP is not an Elastic IP; stopping and starting the instance may change it. Allocate an Elastic IP if a stable address is needed.
