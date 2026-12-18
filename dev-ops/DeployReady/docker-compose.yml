@@ -5,8 +5,8 @@ services:
     ports:
       - "80:${PORT:-3000}"
       - "3000:${PORT:-3000}"
-    env_file:
-      - .env
+    environment:
+      PORT: ${PORT:-3000}
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT:-3000}/health >/dev/null || exit 1"]
