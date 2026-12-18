@@ -19,6 +19,10 @@ jobs:
       id-token: write # Required for AWS authentication if using OIDC, but we will use CLI with secrets for simplicity
 
     steps:
+      # Set the default branch name so git init in the checkout action emits no hint
+      - name: Configure git default branch
+        run: git config --global init.defaultBranch main
+
       # Check out the repository on the runner
       - name: Checkout code
         uses: actions/checkout@v7
