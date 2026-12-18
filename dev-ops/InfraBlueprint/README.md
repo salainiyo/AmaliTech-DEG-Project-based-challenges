@@ -1,197 +1,213 @@
-# InfraBlueprint
+# InfraBlueprint — Vela Payments
 
-This challenge is designed to test your ability to define, provision, and manage cloud infrastructure as code, which is a foundational DevOps skill.
+Terraform configuration that provisions Vela Payments' two-tier web application
+infrastructure from scratch: a custom VPC, a public EC2 web server, a private
+PostgreSQL RDS database, and a private S3 bucket for static assets.
 
----
-
-## 1. Business Context
-
-**Client:** Vela Payments
-**Industry:** Fintech - Payment processing for small businesses
-
-### The Problem
-
-Vela's infrastructure was built by clicking through the AWS Console over two years. No one documented what was created or why. Last month, their lead engineer left the company. Nobody knows what is running, what it costs, or how to rebuild it if something goes wrong.
-
-The CTO has one goal: **if the entire AWS account was deleted tomorrow, a new engineer should be able to rebuild the infrastructure by running a single command**.
-
-### Your Role
-
-You are joining as their infrastructure engineer. You will not be running application code. Your job is to write **Terraform configuration** that provisions Vela's infrastructure from scratch, reproducibly, securely, and cleanly.
+Everything is defined as code in the `infra/` directory and can be rebuilt by
+creating the remote state bucket and running `terraform init && terraform apply`.
 
 ---
 
-## 2. What You Are Building
-
-You will provision the infrastructure for a simple two-tier web application: a public-facing server and a managed database.
-
-The diagram below shows the target architecture:
+## Architecture
 
 ```
-Internet
-    │
-    ▼
-[Security Group: web]
-    │
-    ▼
-[EC2 Instance - t2.micro]  ──────►  [Security Group: db]
-    │                                       │
-    │                                       ▼
-    │                               [RDS - db.t3.micro]
-    │
-    ▼
-[S3 Bucket - static assets]
+                                Internet
+                                   │
+                   80/443 from 0.0.0.0/0
+                   22 from allowed_ssh_cidr
+                                   │
+                                   ▼
+        ┌──────────────────────────────────────────────────────────┐
+        │  VPC  10.0.0.0/16                                        │
+        │                                                          │
+        │  Internet Gateway                                        │
+        │        │                                                 │
+        │        ▼                                                 │
+        │  Public Route Table  (0.0.0.0/0 → Internet Gateway)      │
+        │   ├─ Public subnet 1  (AZ a)                             │
+        │   │    └─ EC2 t2.micro, Amazon Linux 2023  [web-sg]      │
+        │   └─ Public subnet 2  (AZ b)                             │
+        │                    │                                     │
+        │                    │  tcp/5432 inbound only from web-sg  │
+        │                    ▼                                     │
+        │  Private Route Table (local only)                        │
+        │   ├─ Private subnet 1 (AZ a)                             │
+        │   │    └─ RDS PostgreSQL 15, db.t3.micro  [db-sg]       │
+        │   └─ Private subnet 2 (AZ b)                             │
+        └──────────────────────────────────────────────────────────┘
+                        │
+                        │  IAM instance profile
+                        │  s3:GetObject + s3:PutObject (bucket-scoped)
+                        ▼
+        ┌──────────────────────────────────────────────────────────┐
+        │  S3 bucket — static assets                               │
+        │  Block Public Access (all 4 enabled), versioning on      │
+        └──────────────────────────────────────────────────────────┘
 ```
 
-All resources must live inside a **custom VPC**, not the default AWS VPC.
+Security relationships:
+
+- `web-sg` allows HTTP/HTTPS from the internet, SSH only from
+  `var.allowed_ssh_cidr`, and all outbound traffic.
+- `db-sg` allows PostgreSQL (5432) **only** from `web-sg` (by security group
+  reference, not a CIDR). RDS is in private subnets and not publicly accessible.
+- The EC2 instance reaches S3 only through its IAM instance profile, which is
+  limited to `s3:GetObject` and `s3:PutObject` on the assets bucket.
 
 ---
 
-## 3. Getting Started
+## Setup
 
-1. **Fork** this repository.
-2. Install [Terraform](https://developer.hashicorp.com/terraform/install) (≥ 1.5).
-3. Configure your AWS credentials via environment variables or `~/.aws/credentials`. **Do not hardcode credentials anywhere.**
-4. All Terraform code goes in the `infra/` directory.
+### Prerequisites
 
----
+- [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.5 with the
+  AWS provider (~> 5.0).
+- AWS CLI configured with credentials that can manage VPC, EC2, RDS, S3, and
+  IAM resources. **Never commit credentials** — use environment variables or
+  `~/.aws/credentials`.
+- An AWS region where the chosen instance types are available (the example uses
+  `eu-north-1`).
 
-## 4. The Assignment
-
-### Part 1 - Networking
-
-**Deliverable:** Terraform resources for the VPC and subnets.
-
-Requirements:
-
-- [ ] A **VPC** with a CIDR block of `10.0.0.0/16`.
-- [ ] Two **public subnets** in different Availability Zones (for the EC2 instance).
-- [ ] Two **private subnets** in different Availability Zones (for the RDS instance).
-- [ ] An **Internet Gateway** attached to the VPC.
-- [ ] A **Route Table** for the public subnets that routes `0.0.0.0/0` through the Internet Gateway.
-- [ ] All resources tagged with `Project = "vela-payments"`.
-
----
-
-### Part 2 - Compute
-
-**Deliverable:** Terraform resources for the EC2 instance and its security group.
-
-Requirements:
-
-- [ ] A **Security Group** (`web-sg`) that allows:
-  - Inbound HTTP on port 80 from `0.0.0.0/0`
-  - Inbound HTTPS on port 443 from `0.0.0.0/0`
-  - Inbound SSH on port 22 from **your IP only** (use a variable, not a hardcoded IP)
-  - All outbound traffic
-- [ ] An **EC2 instance** (`t2.micro`, Amazon Linux 2023) in one of the public subnets, attached to `web-sg`.
-- [ ] An **IAM Instance Profile** attached to the EC2 instance. The role must only allow `s3:GetObject` and `s3:PutObject` on the S3 bucket you create in Part 4, nothing else.
-
----
-
-### Part 3 - Database
-
-**Deliverable:** Terraform resources for an RDS instance and its security group.
-
-Requirements:
-
-- [ ] A **Security Group** (`db-sg`) that allows inbound traffic on port 5432 (PostgreSQL) **only from `web-sg`**, not from the internet.
-- [ ] An **RDS instance** (`db.t3.micro`, PostgreSQL 15) in the private subnets.
-- [ ] The database username and password must be passed in as **Terraform variables**. They must never appear as default values in the code.
-- [ ] The RDS instance must **not** be publicly accessible.
-
-> **Cost note:** RDS `db.t3.micro` is included in the AWS free tier (750 hours/month for 12 months). Destroy it when you are done with `terraform destroy`.
-
----
-
-### Part 4 - Storage
-
-**Deliverable:** Terraform resources for an S3 bucket.
-
-Requirements:
-
-- [ ] An **S3 bucket** for static assets.
-- [ ] **Block all public access** on the bucket, it should only be reachable from the EC2 instance's IAM role.
-- [ ] **Versioning** enabled on the bucket.
-- [ ] The bucket name must come from a Terraform variable (bucket names are globally unique, so hardcoding one will cause apply failures for other reviewers).
-
----
-
-### Part 5 - Variables, Outputs & State
-
-**Deliverable:** `variables.tf`, `outputs.tf`, and a `backend` configuration.
-
-Requirements:
-
-- [ ] Define all configurable values (region, CIDR blocks, your IP, DB credentials, bucket name) in `variables.tf` with descriptions. Provide an `example.tfvars` file with placeholder values.
-- [ ] Define the following **outputs** in `outputs.tf`:
-  - EC2 instance public IP
-  - RDS endpoint
-  - S3 bucket name
-- [ ] Configure a [Terraform S3 backend](https://developer.hashicorp.com/terraform/language/settings/backends/s3) to store state remotely. Document how to set up the backend bucket in your README (it must be created manually before `terraform init`).
-
----
-
-## 5. Verification
-
-A reviewer will test your submission by running:
+### 1. Configure AWS credentials
 
 ```bash
+aws configure
+# or export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=eu-north-1
+```
+
+### 2. Create the remote state bucket (manual)
+
+The Terraform S3 backend must exist **before** `terraform init`. State is stored
+separately from the application bucket. Because the `backend "s3"` block cannot
+reference variables, the bucket name is written directly in
+`infra/main.tf` (`vela-tfstate-613580718689`, the original author's bucket).
+Create your own bucket and update that value before initializing:
+
+```bash
+REGION=eu-north-1
+STATE_BUCKET=<your-globally-unique-state-bucket>
+
+aws s3api create-bucket \
+  --bucket "$STATE_BUCKET" \
+  --region "$REGION" \
+  --create-bucket-configuration LocationConstraint="$REGION"
+
+aws s3api put-bucket-versioning \
+  --bucket "$STATE_BUCKET" \
+  --versioning-configuration Status=Enabled
+
+aws s3api put-public-access-block \
+  --bucket "$STATE_BUCKET" \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+Then edit `infra/main.tf`:
+
+```hcl
+backend "s3" {
+  bucket       = "<your-globally-unique-state-bucket>"
+  key          = "vela-payments/terraform.tfstate"
+  region       = "eu-north-1"
+  use_lockfile = true
+}
+```
+
+> `LocationConstraint` is required for regions other than `us-east-1`.
+
+### 3. Initialize and plan
+
+From the `infra/` directory:
+
+```bash
+cd infra
 terraform init
+terraform validate
 terraform plan -var-file="example.tfvars"
 ```
 
-`terraform plan` must complete with no errors. They will not run `terraform apply`, so you do not need a live environment at submission time, but your code must be correct enough to plan cleanly.
+`example.tfvars` contains placeholders (including a documentation-only CIDR
+`203.0.113.5/32` and a dummy password). It is safe to commit. The commands above
+complete a full plan without creating any resources.
+
+### 4. Apply and destroy (optional, creates billable resources)
+
+For a real deployment, copy `example.tfvars` to `terraform.tfvars` (ignored by
+git), fill in your own SSH CIDR, database password, and globally unique bucket
+name, then:
+
+```bash
+terraform apply -var-file="terraform.tfvars"
+terraform destroy -var-file="terraform.tfvars"
+```
+
+`terraform.tfvars` is excluded by `.gitignore`; only `example.tfvars` is
+committed.
+
+> **Instance type note:** the assignment specifies `t2.micro`, which is the
+> committed default. Some regions (for example `eu-north-1`) do not offer
+> `t2.micro`; in that case override `ec2_instance_type = "t3.micro"` in your
+> local `terraform.tfvars` for apply/destroy. The plan still validates with the
+> default.
 
 ---
 
-## 6. Bonus (Optional)
+## Outputs
 
-Pick **one** if you want to go further:
-
-- **Modules:** Refactor your code to use reusable modules (e.g., a `networking` module and a `compute` module).
-- **Multi-environment:** Use Terraform workspaces or separate `.tfvars` files to support a `staging` and `production` environment from the same codebase.
-- **RDS snapshot:** Add a Terraform resource that takes an automated RDS snapshot before any `terraform destroy` is run.
-
-Describe what you added and why in your README.
+| Output | Description |
+| --- | --- |
+| `ec2_public_ip` | Public IP address of the EC2 web instance |
+| `rds_endpoint` | Connection endpoint of the RDS PostgreSQL instance |
+| `s3_bucket_name` | Name of the static assets S3 bucket |
 
 ---
 
-## 7. Documentation Requirements
+## Variable reference
 
-Your final `README.md` must replace these instructions and cover:
-
-1. **Architecture diagram** - a visual showing the VPC, subnets, EC2, RDS, and S3 with their security relationships.
-2. **Setup instructions** - how to configure credentials, create the backend bucket, and run `terraform init && terraform plan`.
-3. **Variable reference** - a table listing every variable, its type, and what it controls.
-4. **Design decisions** - at least two choices you made and why (e.g., why private subnets for RDS, why IAM instead of access keys).
-
----
-
-## 8. Submission Instructions
-
-1. **Fork** this repository.
-2. Complete all five parts in your fork.
-3. Replace this README with your own documentation as outlined above.
-4. Submit your repo link via the [online form](https://forms.cloud.microsoft/e/f3FF83LVz3).
+| Variable | Type | Default | Controls |
+| --- | --- | --- | --- |
+| `aws_region` | `string` | _(required)_ | AWS region for all resources |
+| `vpc_cidr` | `string` | `10.0.0.0/16` | CIDR block of the custom VPC |
+| `public_subnet_cidrs` | `list(string)` | `["10.0.1.0/24", "10.0.2.0/24"]` | CIDRs for the two public subnets (one per AZ) |
+| `private_subnet_cidrs` | `list(string)` | `["10.0.11.0/24", "10.0.12.0/24"]` | CIDRs for the two private subnets (one per AZ) |
+| `allowed_ssh_cidr` | `string` | _(required)_ | Source CIDR allowed to SSH to EC2 on port 22 |
+| `ec2_instance_type` | `string` | `t2.micro` | EC2 instance type for the web server |
+| `db_username` | `string` (sensitive) | _(required)_ | RDS master username |
+| `db_password` | `string` (sensitive) | _(required)_ | RDS master password |
+| `db_name` | `string` | `vela` | Initial database name on RDS |
+| `db_instance_class` | `string` | `db.t3.micro` | RDS instance class |
+| `s3_bucket_name` | `string` | _(required)_ | Globally unique S3 bucket name for static assets |
 
 ---
 
-## ⚠️ Pre-Submission Checklist
+## Design decisions
 
-### Code
+1. **RDS in private subnets with no internet path.** The database uses the two
+   private subnets, `publicly_accessible = false`, and a security group that
+   accepts port 5432 only from `web-sg` by security-group reference. Even if the
+   public server is compromised, the database is not directly reachable from the
+   internet.
 
-- [ ] `terraform init && terraform plan -var-file="example.tfvars"` completes with no errors.
-- [ ] No AWS credentials, passwords, or real IP addresses are committed to the repository.
-- [ ] `example.tfvars` is committed; any real `.tfvars` files with actual values are in `.gitignore`.
-- [ ] RDS is in **private** subnets and `publicly_accessible = false`.
-- [ ] SSH access is locked to a variable (not `0.0.0.0/0`).
+2. **IAM instance profile instead of access keys on EC2.** The web instance gets
+   an IAM role scoped to only `s3:GetObject` and `s3:PutObject` on the assets
+   bucket, avoiding long-lived credentials on the host and limiting blast radius
+   if the instance is compromised.
 
-### Documentation
+3. **S3 Block Public Access plus versioning.** All four public access blocks are
+   enabled so the bucket is never exposed publicly; versioning preserves object
+   history and protects against accidental overwrites/deletes.
 
-- [ ] Architecture diagram is included.
-- [ ] Variable reference table is present.
-- [ ] Backend setup instructions are clear enough for a reviewer to follow.
-- [ ] This README has been replaced with your own documentation.
-- [ ] Commit history shows progress over time (not a single upload commit).
-- [ ] GitHub repository is set to **Public**.
+4. **Remote S3 backend with native locking.** State is stored in S3 (using
+   `use_lockfile = true` for locking, so no DynamoDB table is needed), enabling
+   safe shared state and recovery if a local machine is lost. The state bucket
+   is separate from the application bucket.
+
+5. **Least-privilege networking and variable-driven configuration.** SSH is
+   restricted to `allowed_ssh_cidr`, not `0.0.0.0/0`; subnets, CIDRs, region,
+   database credentials, and bucket name are variables with descriptions so the
+   same code can be reused across environments.
+
+6. **Data sources instead of hardcoded IDs.** Availability Zones come from
+   `aws_availability_zones` and the Amazon Linux 2023 AMI from `aws_ami`, keeping
+   the code valid as AWS images and AZs change over time.
