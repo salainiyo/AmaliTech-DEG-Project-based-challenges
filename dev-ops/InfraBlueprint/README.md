@@ -43,6 +43,8 @@ creating the remote state bucket and running `terraform init && terraform apply`
         ┌──────────────────────────────────────────────────────────┐
         │  S3 bucket — static assets                               │
         │  Block Public Access (all 4 enabled), versioning on      │
+        │  Bucket policy denies GetObject/PutObject to any         │
+        │  principal except the EC2 role                           │
         └──────────────────────────────────────────────────────────┘
 ```
 
@@ -53,7 +55,36 @@ Security relationships:
 - `db-sg` allows PostgreSQL (5432) **only** from `web-sg` (by security group
   reference, not a CIDR). RDS is in private subnets and not publicly accessible.
 - The EC2 instance reaches S3 only through its IAM instance profile, which is
-  limited to `s3:GetObject` and `s3:PutObject` on the assets bucket.
+  limited to `s3:GetObject` and `s3:PutObject` on the assets bucket. A bucket
+  policy additionally denies object read/write to every principal except that
+  EC2 role.
+
+---
+
+## Project structure
+
+```
+infra/
+├── main.tf                    # Terraform/backend/provider + module wiring
+├── variables.tf               # Root input variables
+├── outputs.tf                 # Root outputs
+├── s3_bucket_policy.tf        # Deny object access except the EC2 role
+├── example.tfvars             # Placeholder values for plan
+└── modules/
+    ├── networking/            # VPC, subnets, IGW, route tables
+    ├── storage/               # S3 bucket, public access block, versioning
+    ├── compute/               # web-sg, AMI, IAM role/profile, EC2
+    └── database/              # db-sg, DB subnet group, RDS
+```
+
+Each module exposes the outputs needed by the root wiring:
+
+| Module | Key inputs | Key outputs |
+| --- | --- | --- |
+| `networking` | `vpc_cidr`, `public_subnet_cidrs`, `private_subnet_cidrs` | `vpc_id`, `public_subnet_ids`, `private_subnet_ids` |
+| `storage` | `bucket_name` | `bucket_name`, `bucket_arn` |
+| `compute` | `vpc_id`, `public_subnet_id`, `allowed_ssh_cidr`, `instance_type`, `s3_bucket_arn` | `web_security_group_id`, `role_arn`, `instance_public_ip` |
+| `database` | `vpc_id`, `private_subnet_ids`, `web_security_group_id`, `db_username`, `db_password`, `db_name`, `instance_class` | `rds_endpoint` |
 
 ---
 
@@ -81,8 +112,13 @@ aws configure
 The Terraform S3 backend must exist **before** `terraform init`. State is stored
 separately from the application bucket. Because the `backend "s3"` block cannot
 reference variables, the bucket name is written directly in
-`infra/main.tf` (`vela-tfstate-613580718689`, the original author's bucket).
-Create your own bucket and update that value before initializing:
+`infra/main.tf` (`vela-tfstate-613580718689`).
+
+For this submission that state bucket is already provisioned in the author's AWS
+account with versioning, Block Public Access, SSE-S3 default encryption, and the
+`Project = "vela-payments"` tag. Reviewers running in another AWS account must
+create their own bucket and update the `bucket` value in `infra/main.tf` before
+initializing:
 
 ```bash
 REGION=eu-north-1
@@ -101,6 +137,15 @@ aws s3api put-public-access-block \
   --bucket "$STATE_BUCKET" \
   --public-access-block-configuration \
   BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+aws s3api put-bucket-encryption \
+  --bucket "$STATE_BUCKET" \
+  --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+
+aws s3api put-bucket-tagging \
+  --bucket "$STATE_BUCKET" \
+  --tagging '{"TagSet":[{"Key":"Project","Value":"vela-payments"}]}'
 ```
 
 Then edit `infra/main.tf`:
@@ -211,3 +256,31 @@ committed.
 6. **Data sources instead of hardcoded IDs.** Availability Zones come from
    `aws_availability_zones` and the Amazon Linux 2023 AMI from `aws_ami`, keeping
    the code valid as AWS images and AZs change over time.
+
+7. **Explicit S3 bucket policy binding object access to the EC2 role.** Beyond
+   Block Public Access and the role's IAM policy, `s3_bucket_policy.tf` denies
+   `s3:GetObject` and `s3:PutObject` to every principal whose ARN is not the EC2
+   role, so no other identity (even in the same account) can read or write
+   objects. `s3:DeleteObject` is intentionally left outside the deny so
+   `force_destroy` and teardown still work.
+
+---
+
+## Bonus — Modules
+
+The configuration was refactored into reusable local modules under
+`infra/modules/`:
+
+- `modules/networking` owns the VPC, subnets, Internet Gateway, and route tables.
+- `modules/storage` owns the S3 bucket, public access block, and versioning.
+- `modules/compute` owns the web security group, AMI lookup, IAM role/profile,
+  and EC2 instance.
+- `modules/database` owns the database security group, subnet group, and RDS
+  instance.
+
+The root module (`infra/main.tf`) keeps the provider, backend, and
+`Project = "vela-payments"` default tags, then wires modules together through
+explicit inputs and outputs. This keeps each concern isolated and reusable
+(e.g., the networking or storage module can be reused by another environment or
+project without copying resources), while all Terraform code remains inside
+`infra/` as required.
