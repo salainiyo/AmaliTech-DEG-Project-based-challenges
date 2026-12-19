@@ -1,3 +1,4 @@
+# Env template rendered to /tmp/prometheus.yml at container startup by entrypoint.sh.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s

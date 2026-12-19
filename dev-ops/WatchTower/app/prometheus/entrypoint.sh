@@ -19,6 +19,6 @@ sed \
   -e "s|__NOTIFICATION_SERVICE_PORT__|${NOTIFICATION_SERVICE_PORT}|g" \
   -e "s|__BLACKBOX_NAME__|${BLACKBOX_NAME}|g" \
   -e "s|__BLACKBOX_PORT__|${BLACKBOX_PORT}|g" \
-  /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml
+  /etc/prometheus/prometheus.yml > /tmp/prometheus.yml
 
 exec /bin/prometheus "$@"

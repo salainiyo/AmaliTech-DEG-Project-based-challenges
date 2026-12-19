@@ -52,7 +52,7 @@ dev-ops/WatchTower/
     ├── notification-service/
     ├── prometheus/
     │   ├── entrypoint.sh
-    │   ├── prometheus.yml.tmpl
+    │   ├── prometheus.yml
     │   ├── alerts.yml
     │   ├── blackbox.yml
     │   └── tests.yml
@@ -88,7 +88,7 @@ Services are exposed on the host using the ports in `.env`:
 
 Grafana uses `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` from `.env` (defaults in `.env.example` are `admin` / `change-me`).
 
-Service names and ports for all components come from `.env`. At container startup, `prometheus/entrypoint.sh` renders `prometheus.yml.tmpl` with the service and blackbox names/ports, and `grafana/entrypoint.sh` renders the Prometheus datasource URL from `PROMETHEUS_NAME` and `PROMETHEUS_PORT`. After changing values in `.env`, recreate the containers so the rendered configs are regenerated:
+Service names and ports for all components come from `.env`. At container startup, `prometheus/entrypoint.sh` renders the `prometheus.yml` env template to `/tmp/prometheus.yml` with the service and blackbox names/ports, and `grafana/entrypoint.sh` renders the Prometheus datasource URL from `PROMETHEUS_NAME` and `PROMETHEUS_PORT`. After changing values in `.env`, recreate the containers so the rendered configs are regenerated:
 
 ```bash
 docker compose up -d --force-recreate
@@ -167,7 +167,7 @@ Shows firing and pending alert rules from `prometheus/alerts.yml`.
 
 ## Alert Testing
 
-Alert rules live in `app/prometheus/alerts.yml` and are loaded by the rendered `prometheus.yml` generated from `app/prometheus/prometheus.yml.tmpl` at container startup.
+Alert rules live in `app/prometheus/alerts.yml` and are loaded by the `app/prometheus/prometheus.yml` config rendered to `/tmp/prometheus.yml` at container startup.
 
 ### Automated rule tests
 
