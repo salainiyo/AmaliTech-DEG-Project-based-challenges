@@ -92,8 +92,9 @@ Each module exposes the outputs needed by the root wiring:
 
 ### Prerequisites
 
-- [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.5 with the
-  AWS provider (~> 5.0).
+- [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.10 with the
+  AWS provider (~> 5.0). Terraform 1.10+ is required for S3-native state
+  locking via `use_lockfile`.
 - AWS CLI configured with credentials that can manage VPC, EC2, RDS, S3, and
   IAM resources. **Never commit credentials** — use environment variables or
   `~/.aws/credentials`.
