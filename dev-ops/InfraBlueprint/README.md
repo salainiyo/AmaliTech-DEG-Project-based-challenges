@@ -28,7 +28,7 @@ creating the remote state bucket, configuring `infra/backend.hcl` from
         │        ▼                                                 │
         │  Public Route Table  (0.0.0.0/0 → Internet Gateway)      │
         │   ├─ Public subnet 1  (AZ a)                             │
-        │   │    └─ EC2 t3.micro, Amazon Linux 2023  [web-sg]      │
+        │   │    └─ EC2 t2.micro, Amazon Linux 2023  [web-sg]      │
         │   └─ Public subnet 2  (AZ b)                             │
         │                    │                                     │
         │                    │  tcp/5432 inbound only from web-sg  │
@@ -102,13 +102,13 @@ Each module exposes the outputs needed by the root wiring:
   IAM resources. **Never commit credentials** — use environment variables or
   `~/.aws/credentials`.
 - An AWS region where the chosen instance types are available (the example uses
-  `eu-north-1`, where `t3.micro` is Free Tier eligible).
+  `eu-west-1`, which supports both `t2.micro` and `db.t3.micro`).
 
 ### 1. Configure AWS credentials
 
 ```bash
 aws configure
-# or export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=eu-north-1
+# or export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=eu-west-1
 ```
 
 ### 2. Create the remote state bucket (manual)
@@ -118,17 +118,21 @@ separately from the application bucket. Because a Terraform `backend "s3"`
 block cannot reference variables, the bucket name is supplied out-of-band
 through `backend.hcl` rather than hardcoded in `infra/main.tf`.
 
+The state bucket is kept in `eu-north-1` to match the committed `backend "s3"`
+configuration in `infra/main.tf`; the provider deploys application resources to
+`var.aws_region` (`eu-west-1` in the example). The two regions are independent.
+
 Create a state bucket in your AWS account with versioning, Block Public Access,
 SSE-S3 default encryption, and the `Project = "vela-payments"` tag:
 
 ```bash
-REGION=eu-north-1
+STATE_REGION=eu-north-1
 STATE_BUCKET=<your-globally-unique-state-bucket>
 
 aws s3api create-bucket \
   --bucket "$STATE_BUCKET" \
-  --region "$REGION" \
-  --create-bucket-configuration LocationConstraint="$REGION"
+  --region "$STATE_REGION" \
+  --create-bucket-configuration LocationConstraint="$STATE_REGION"
 
 aws s3api put-bucket-versioning \
   --bucket "$STATE_BUCKET" \
@@ -223,10 +227,10 @@ terraform destroy -var-file="terraform.tfvars"
 `terraform.tfvars` is excluded by `.gitignore`; only `example.tfvars` is
 committed.
 
-> **Instance type note:** `ec2_instance_type` defaults to `t3.micro`, which is
-> Free Tier eligible in `eu-north-1`; AWS does not offer `t2.micro` in that
-> region. The variable remains overridable for regions where `t2.micro` is
-> preferred.
+> **Instance type note:** `ec2_instance_type` defaults to `t2.micro`, matching
+> the assignment. The example deploys to `eu-west-1`, where `t2.micro` is
+> available; RDS uses `db.t3.micro`. Both instance types remain overridable
+> through variables/tfvars.
 
 ---
 
@@ -249,7 +253,7 @@ committed.
 | `public_subnet_cidrs` | `list(string)` | `["10.0.1.0/24", "10.0.2.0/24"]` | CIDRs for the two public subnets (one per AZ) |
 | `private_subnet_cidrs` | `list(string)` | `["10.0.11.0/24", "10.0.12.0/24"]` | CIDRs for the two private subnets (one per AZ) |
 | `allowed_ssh_cidr` | `string` | _(required)_ | Source CIDR allowed to SSH to EC2 on port 22 |
-| `ec2_instance_type` | `string` | `t3.micro` | EC2 instance type for the web server (Free Tier eligible in `eu-north-1`) |
+| `ec2_instance_type` | `string` | `t2.micro` | EC2 instance type for the web server |
 | `db_username` | `string` (sensitive) | _(required)_ | RDS master username |
 | `db_password` | `string` (sensitive) | _(required)_ | RDS master password |
 | `db_name` | `string` | `vela` | Initial database name on RDS |
@@ -296,10 +300,12 @@ committed.
    objects. `s3:DeleteObject` is intentionally left outside the deny so
    `force_destroy` and teardown still work.
 
-8. **Free-tier instance selection for `eu-north-1`.** The example deploys
-   `t3.micro`, which is Free Tier eligible in `eu-north-1`; AWS does not offer
-   `t2.micro` in that region. `ec2_instance_type` remains a variable so
-   deployments in other regions can choose `t2.micro` without code changes.
+8. **Region and instance type aligned with the assignment.** The example
+   deploys to `eu-west-1`, which supports both `t2.micro` (EC2) and
+   `db.t3.micro` (RDS). Using the literal `t2.micro` default avoids an
+   unnecessary discrepancy with the assignment. The S3 state bucket remains in
+   `eu-north-1` because the backend region is independent of the provider
+   deployment region; moving it would require a separate state-bucket migration.
 
 ---
 

@@ -1,9 +1,9 @@
-aws_region           = "eu-north-1"
+aws_region           = "eu-west-1"
 vpc_cidr             = "10.0.0.0/16"
 public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
 private_subnet_cidrs = ["10.0.11.0/24", "10.0.12.0/24"]
 allowed_ssh_cidr     = "203.0.113.5/32"
-ec2_instance_type    = "t3.micro"
+ec2_instance_type    = "t2.micro"
 db_username          = "velaadmin"
 db_password          = "REPLACE_WITH_STRONG_PASSWORD"
 db_name              = "vela"
