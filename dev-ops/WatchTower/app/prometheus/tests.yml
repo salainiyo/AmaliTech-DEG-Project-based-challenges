@@ -23,7 +23,7 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'up{job="order-service",service="order-service",instance="order-service:3001"}'
+      - series: 'up{job="order-service",service="order-service",instance="order-service:3001",job_type="app"}'
         values: '0 0 0 0 0 0 0'
     alert_rule_test:
       - eval_time: 4m
@@ -34,6 +34,7 @@ tests:
               job: order-service
               service: order-service
               instance: order-service:3001
+              job_type: app
             exp_annotations:
               summary: "Prometheus cannot scrape order-service"
               description: "Prometheus has not received metrics from order-service (order-service:3001) for more than 2 minutes."

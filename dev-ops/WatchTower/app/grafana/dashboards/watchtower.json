@@ -358,7 +358,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "up{job=~\"order-service|tracking-service|notification-service\"}",
+          "expr": "up{job_type=\"app\"}",
           "instant": true,
           "legendFormat": "{{service}}",
           "range": false,

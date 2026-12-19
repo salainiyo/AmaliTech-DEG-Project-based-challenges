@@ -15,7 +15,9 @@ services:
       PORT: ${ORDER_SERVICE_PORT:-3001}
       SERVICE_NAME: ${ORDER_SERVICE_NAME:-order-service}
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${ORDER_SERVICE_NAME:-order-service}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${ORDER_SERVICE_PORT:-3001}/health >/dev/null || exit 1"]
@@ -35,7 +37,9 @@ services:
       PORT: ${TRACKING_SERVICE_PORT:-3002}
       SERVICE_NAME: ${TRACKING_SERVICE_NAME:-tracking-service}
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${TRACKING_SERVICE_NAME:-tracking-service}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${TRACKING_SERVICE_PORT:-3002}/health >/dev/null || exit 1"]
@@ -55,7 +59,9 @@ services:
       PORT: ${NOTIFICATION_SERVICE_PORT:-3003}
       SERVICE_NAME: ${NOTIFICATION_SERVICE_NAME:-notification-service}
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${NOTIFICATION_SERVICE_NAME:-notification-service}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${NOTIFICATION_SERVICE_PORT:-3003}/health >/dev/null || exit 1"]
@@ -70,21 +76,34 @@ services:
     container_name: ${PROMETHEUS_NAME:-prometheus}
     hostname: ${PROMETHEUS_NAME:-prometheus}
     ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+      - "${PROMETHEUS_PORT:-9090}:${PROMETHEUS_PORT:-9090}"
+    environment:
+      ORDER_SERVICE_NAME: ${ORDER_SERVICE_NAME:-order-service}
+      ORDER_SERVICE_PORT: ${ORDER_SERVICE_PORT:-3001}
+      TRACKING_SERVICE_NAME: ${TRACKING_SERVICE_NAME:-tracking-service}
+      TRACKING_SERVICE_PORT: ${TRACKING_SERVICE_PORT:-3002}
+      NOTIFICATION_SERVICE_NAME: ${NOTIFICATION_SERVICE_NAME:-notification-service}
+      NOTIFICATION_SERVICE_PORT: ${NOTIFICATION_SERVICE_PORT:-3003}
+      BLACKBOX_NAME: ${BLACKBOX_NAME:-blackbox-exporter}
+      BLACKBOX_PORT: ${BLACKBOX_PORT:-9115}
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    entrypoint: ["/bin/sh", "/etc/prometheus/entrypoint.sh"]
     command:
-      - --config.file=/etc/prometheus/prometheus.yml
+      - --config.file=/tmp/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --web.enable-lifecycle
+      - --web.listen-address=:${PROMETHEUS_PORT:-9090}
     depends_on:
       - order-service
       - tracking-service
       - notification-service
       - blackbox-exporter
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${PROMETHEUS_NAME:-prometheus}"
     restart: unless-stopped
     logging: *default-logging
 
@@ -93,13 +112,16 @@ services:
     container_name: ${BLACKBOX_NAME:-blackbox-exporter}
     hostname: ${BLACKBOX_NAME:-blackbox-exporter}
     ports:
-      - "${BLACKBOX_PORT:-9115}:9115"
+      - "${BLACKBOX_PORT:-9115}:${BLACKBOX_PORT:-9115}"
     volumes:
       - ./prometheus/blackbox.yml:/config/blackbox.yml:ro
     command:
       - --config.file=/config/blackbox.yml
+      - --web.listen-address=:${BLACKBOX_PORT:-9115}
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${BLACKBOX_NAME:-blackbox-exporter}"
     restart: unless-stopped
     logging: *default-logging
 
@@ -108,20 +130,29 @@ services:
     container_name: ${GRAFANA_NAME:-grafana}
     hostname: ${GRAFANA_NAME:-grafana}
     ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+      - "${GRAFANA_PORT:-3000}:${GRAFANA_PORT:-3000}"
     environment:
+      PROMETHEUS_NAME: ${PROMETHEUS_NAME:-prometheus}
+      PROMETHEUS_PORT: ${PROMETHEUS_PORT:-9090}
+      GF_PATHS_PROVISIONING: /var/lib/grafana/provisioning
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3000}
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/watchtower.json
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/entrypoint.sh:/etc/grafana/entrypoint.sh:ro
+      - ./grafana/provisioning/datasources/prometheus.yml.tmpl:/etc/grafana/templates/datasources/prometheus.yml.tmpl:ro
+      - ./grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/templates/dashboards/dashboards.yml:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+    entrypoint: ["/bin/sh", "/etc/grafana/entrypoint.sh"]
     depends_on:
       - prometheus
     networks:
-      - watchtower
+      watchtower:
+        aliases:
+          - "${GRAFANA_NAME:-grafana}"
     restart: unless-stopped
     logging: *default-logging
 

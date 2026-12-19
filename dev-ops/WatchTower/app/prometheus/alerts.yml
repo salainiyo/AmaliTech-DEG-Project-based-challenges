@@ -25,7 +25,7 @@ groups:
           description: "{{ $labels.service }} is returning more than 5% 5xx responses over a 5-minute window (current: {{ $value | humanizePercentage }})."
 
       - alert: ServiceNotScraping
-        expr: up{job=~"order-service|tracking-service|notification-service"} == 0
+        expr: up{job_type="app"} == 0
         for: 2m
         labels:
           severity: warning

@@ -51,13 +51,15 @@ dev-ops/WatchTower/
     ├── tracking-service/
     ├── notification-service/
     ├── prometheus/
-    │   ├── prometheus.yml
+    │   ├── entrypoint.sh
+    │   ├── prometheus.yml.tmpl
     │   ├── alerts.yml
     │   ├── blackbox.yml
     │   └── tests.yml
     └── grafana/
+        ├── entrypoint.sh
         ├── provisioning/
-        │   ├── datasources/prometheus.yml
+        │   ├── datasources/prometheus.yml.tmpl
         │   └── dashboards/dashboards.yml
         └── dashboards/watchtower.json
 ```
@@ -86,7 +88,15 @@ Services are exposed on the host using the ports in `.env`:
 
 Grafana uses `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` from `.env` (defaults in `.env.example` are `admin` / `change-me`).
 
+Service names and ports for all components come from `.env`. At container startup, `prometheus/entrypoint.sh` renders `prometheus.yml.tmpl` with the service and blackbox names/ports, and `grafana/entrypoint.sh` renders the Prometheus datasource URL from `PROMETHEUS_NAME` and `PROMETHEUS_PORT`. After changing values in `.env`, recreate the containers so the rendered configs are regenerated:
+
+```bash
+docker compose up -d --force-recreate
+```
+
 ### Verify the stack
+
+The commands below use the default ports from `.env.example`; substitute your `.env` values if you changed them.
 
 ```bash
 curl -s http://localhost:3001/health
@@ -157,7 +167,7 @@ Shows firing and pending alert rules from `prometheus/alerts.yml`.
 
 ## Alert Testing
 
-Alert rules live in `app/prometheus/alerts.yml` and are loaded by `app/prometheus/prometheus.yml`.
+Alert rules live in `app/prometheus/alerts.yml` and are loaded by the rendered `prometheus.yml` generated from `app/prometheus/prometheus.yml.tmpl` at container startup.
 
 ### Automated rule tests
 
@@ -323,20 +333,20 @@ It shows the percentage of successful blackbox health probes for each service ov
 - **Blackbox exporter for health**: `/metrics` is a Prometheus exposition endpoint, while `/health` returns JSON. Probing `/health` with blackbox-exporter directly measures the endpoint required by the `ServiceDown` alert and separates health failures from scrape failures.
 - **Separate `probe_success` and `up` signals**: `ServiceDown` uses `probe_success`; `ServiceNotScraping` uses `up`. This makes the two alerts meaningful even when their conditions overlap during a full outage.
 - **Consistent `service` label**: Every scrape target carries a `service` label so PromQL, dashboard legends, and alert annotations group cleanly by service.
-- **Grafana provisioning**: Datasource and dashboard are mounted as provisioned files, so the dashboard loads automatically on startup with no manual import.
-- **Environment-driven configuration**: Host ports, credentials, and container/host names come from `.env`. Docker Compose cannot interpolate service names used as YAML keys, so the Compose service keys remain fixed (`order-service`, etc.) and are used as stable Docker DNS names by Prometheus.
+- **Grafana provisioning**: The datasource provisioning file is rendered from its template at startup, and the dashboard JSON and provider config are mounted read-only, so the dashboard loads automatically with no manual import.
+- **Environment-driven configuration**: Host and internal ports, container/host names, credentials, Docker network aliases, Prometheus scrape targets, blackbox health targets, and the Grafana datasource all come from `.env`. Because Docker Compose cannot interpolate service names used as YAML keys, the Compose service keys remain fixed identifiers (`order-service`, etc.); runtime names use env-driven aliases and rendered configs instead. Prometheus and Grafana configs are rendered at container startup, so `docker compose up -d --force-recreate` applies changes to `.env`.
 - **JSON log driver**: Every service uses `json-file` with log rotation to avoid unbounded disk growth while preserving Docker's JSON log envelope.
 
 ## Pre-Submission Checklist
 
-- [ ] `docker compose up --build` starts all services, Prometheus, blackbox-exporter, and Grafana without errors.
-- [ ] `.env.example` is committed; `.env` is not committed.
-- [ ] Prometheus `/targets` shows all three service scrape targets and health probes as `UP`.
-- [ ] Grafana dashboard loads automatically without manual import.
-- [ ] All three alert rules are present in `app/prometheus/alerts.yml`.
-- [ ] Each rule has `summary` and `description` annotations.
-- [ ] README documents how each alert was tested.
-- [ ] Both log commands are documented with example output.
+- [x] `docker compose up --build` starts all services, Prometheus, blackbox-exporter, and Grafana without errors.
+- [x] `.env.example` is committed; `.env` is not committed.
+- [x] Prometheus `/targets` shows all three service scrape targets and health probes as `UP`.
+- [x] Grafana dashboard loads automatically without manual import.
+- [x] All three alert rules are present in `app/prometheus/alerts.yml`.
+- [x] Each rule has `summary` and `description` annotations.
+- [x] README documents how each alert was tested.
+- [x] Both log commands are documented with example output.
 - [x] Screenshots are added under `docs/screenshots/` following `docs/screenshots/README.md`.
-- [ ] Commit history shows progress over time.
-- [ ] GitHub repository is public.
+- [x] Commit history shows progress over time.
+- [x] GitHub repository is public.
