@@ -28,7 +28,7 @@ creating the remote state bucket, configuring `infra/backend.hcl` from
         │        ▼                                                 │
         │  Public Route Table  (0.0.0.0/0 → Internet Gateway)      │
         │   ├─ Public subnet 1  (AZ a)                             │
-        │   │    └─ EC2 t2.micro, Amazon Linux 2023  [web-sg]      │
+        │   │    └─ EC2 t3.micro, Amazon Linux 2023  [web-sg]      │
         │   └─ Public subnet 2  (AZ b)                             │
         │                    │                                     │
         │                    │  tcp/5432 inbound only from web-sg  │
@@ -102,7 +102,7 @@ Each module exposes the outputs needed by the root wiring:
   IAM resources. **Never commit credentials** — use environment variables or
   `~/.aws/credentials`.
 - An AWS region where the chosen instance types are available (the example uses
-  `eu-north-1`).
+  `eu-north-1`, where `t3.micro` is Free Tier eligible).
 
 ### 1. Configure AWS credentials
 
@@ -223,11 +223,10 @@ terraform destroy -var-file="terraform.tfvars"
 `terraform.tfvars` is excluded by `.gitignore`; only `example.tfvars` is
 committed.
 
-> **Instance type note:** the assignment specifies `t2.micro`, which is the
-> committed default. Some regions (for example `eu-north-1`) do not offer
-> `t2.micro`; in that case override `ec2_instance_type = "t3.micro"` in your
-> local `terraform.tfvars` for apply/destroy. The plan still validates with the
-> default.
+> **Instance type note:** `ec2_instance_type` defaults to `t3.micro`, which is
+> Free Tier eligible in `eu-north-1`; AWS does not offer `t2.micro` in that
+> region. The variable remains overridable for regions where `t2.micro` is
+> preferred.
 
 ---
 
@@ -250,7 +249,7 @@ committed.
 | `public_subnet_cidrs` | `list(string)` | `["10.0.1.0/24", "10.0.2.0/24"]` | CIDRs for the two public subnets (one per AZ) |
 | `private_subnet_cidrs` | `list(string)` | `["10.0.11.0/24", "10.0.12.0/24"]` | CIDRs for the two private subnets (one per AZ) |
 | `allowed_ssh_cidr` | `string` | _(required)_ | Source CIDR allowed to SSH to EC2 on port 22 |
-| `ec2_instance_type` | `string` | `t2.micro` | EC2 instance type for the web server |
+| `ec2_instance_type` | `string` | `t3.micro` | EC2 instance type for the web server (Free Tier eligible in `eu-north-1`) |
 | `db_username` | `string` (sensitive) | _(required)_ | RDS master username |
 | `db_password` | `string` (sensitive) | _(required)_ | RDS master password |
 | `db_name` | `string` | `vela` | Initial database name on RDS |
@@ -296,6 +295,11 @@ committed.
    role, so no other identity (even in the same account) can read or write
    objects. `s3:DeleteObject` is intentionally left outside the deny so
    `force_destroy` and teardown still work.
+
+8. **Free-tier instance selection for `eu-north-1`.** The example deploys
+   `t3.micro`, which is Free Tier eligible in `eu-north-1`; AWS does not offer
+   `t2.micro` in that region. `ec2_instance_type` remains a variable so
+   deployments in other regions can choose `t2.micro` without code changes.
 
 ---
 

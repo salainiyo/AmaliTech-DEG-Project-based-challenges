@@ -27,9 +27,9 @@ variable "allowed_ssh_cidr" {
 }
 
 variable "ec2_instance_type" {
-  description = "Instance type for the public web server."
+  description = "Instance type for the public web server (t3.micro is Free Tier eligible in eu-north-1)."
   type        = string
-  default     = "t2.micro"
+  default     = "t3.micro"
 }
 
 variable "db_username" {
