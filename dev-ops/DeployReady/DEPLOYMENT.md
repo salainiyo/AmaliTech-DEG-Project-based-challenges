@@ -6,13 +6,31 @@
 
 **Service:** A single EC2 instance (`t3.micro`, Ubuntu) running Docker and Docker Compose.
 
-I chose EC2 because the assignment requires a virtual machine, Docker, a restrictive security group, and a public `/health` endpoint. EC2 also integrates natively with SSM, which lets the pipeline deploy without opening SSH to GitHub runners.
+### Provisioned resources
 
 - Instance ID: `i-00abc02ba6541fd69`
 - Public IP: `13.62.99.56`
 - Security group: `kora-sg` (`sg-05088db05f33078b5`)
   - Inbound TCP 80 from `0.0.0.0/0` (public HTTP)
   - Inbound TCP 22 from `41.186.137.218/32` only (maintainer troubleshooting; not open to the world)
+
+### Why AWS
+
+AWS was chosen because it provides all of the required primitives in one place: a virtual machine (EC2), a stateful firewall (security groups), an identity system for the pipeline (IAM), a remote command channel (SSM), and monitoring (CloudWatch). It was also the cloud account already available for this project, so I could focus on the delivery pipeline rather than learning a new provider's networking and identity model.
+
+### Why EC2 instead of another AWS service
+
+The challenge explicitly requires a virtual machine with Docker installed. EC2 gives direct control over the VM, Docker Engine, the Compose stack, and the host firewall. Managed alternatives were considered:
+
+- **ECS/Fargate** — removes host management, but the challenge asks for a VM and the extra control plane would hide the Docker/Compose work.
+- **Elastic Beanstalk** — abstracts the VM and deployment process, which makes the pipeline less explicit.
+- **Lambda** — not a persistent VM or Docker Compose host.
+
+GCP (`e2-micro`) and Azure (`B1s`) would also satisfy the requirement. AWS was selected because the account, IAM/SSM integration, and CloudWatch alarms were already available and familiar.
+
+### Tradeoffs
+
+A single EC2 instance is simple and low-cost, but it is a single point of failure: no autoscaling, no zero-downtime deploy, and no managed load balancer. For this challenge that is an acceptable tradeoff; a production version would use a load balancer, multiple instances or a managed container service, and infrastructure as code.
 
 ## 2. Virtual machine setup
 

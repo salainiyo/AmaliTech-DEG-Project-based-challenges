@@ -67,6 +67,7 @@ Health endpoint: `http://13.62.99.56/health`
 
 ## Decisions
 
+- **AWS EC2 as the deployment target**: the challenge requires a VM with Docker, a restrictive firewall, and a public HTTP endpoint. EC2 provides that directly, and SSM + IAM let the pipeline deploy without inbound SSH. ECS/Fargate, GCP, and Azure were viable alternatives, but they added abstraction or setup the challenge did not require.
 - **AWS SSM over SSH for deploys**: no inbound SSH access is required for CI, and no private key is stored in GitHub Actions. SSH port 22 remains open only to the maintainer's IP for troubleshooting.
 - **Single image tag with previous-image rollback**: every release pushes `:latest`; the EC2 host tags the running image as `:previous` before pulling, allowing an immediate rollback if the post-deploy health check fails.
 - **Port 80 via production override**: the base Compose file publishes host port 3000 for local use, while EC2 deployments add `docker-compose.prod.yml` to publish host port 80 for the security group.
