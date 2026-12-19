@@ -1,178 +1,330 @@
-# WatchTower
+# WatchTower - Observability Stack for Reyla Logistics
 
-This challenge is designed to test your understanding of observability, one of the most critical and often overlooked areas of DevOps engineering.
+WatchTower adds metrics collection, dashboards, alerting, and queryable logs to Reyla Logistics' three backend services:
 
----
+- `order-service` (port `3001`)
+- `tracking-service` (port `3002`)
+- `notification-service` (port `3003`)
 
-## 1. Business Context
+All required components run together with Docker Compose from the `app/` directory.
 
-**Client:** Reyla Logistics
-**Industry:** Last-mile delivery operations
+## Architecture
 
-### The Problem
+```mermaid
+flowchart LR
+    Client[Client traffic] --> Order[order-service :3001]
+    Client --> Tracking[tracking-service :3002]
+    Client --> Notification[notification-service :3003]
 
-Reyla runs three backend services: an order service, a tracking service, and a notification service. Over the past month, each of them has gone down at least once. In every case, Reyla found out from an angry customer, not from their own team.
+    subgraph Core[Core services]
+        Order
+        Tracking
+        Notification
+    end
 
-They have no dashboards, no alerting, and their logs are scattered across three separate terminal windows that someone has to be watching to catch errors.
+    Prometheus[Prometheus :9090] -->|scrape /metrics every 15s| Order
+    Prometheus -->|scrape /metrics every 15s| Tracking
+    Prometheus -->|scrape /metrics every 15s| Notification
 
-### Your Role
+    Blackbox[blackbox-exporter :9115] -->|probe /health| Order
+    Blackbox -->|probe /health| Tracking
+    Blackbox -->|probe /health| Notification
 
-You are joining as their DevOps engineer. The services are already written. Your job is to **wire up a full observability stack**, covering metrics collection, dashboards, and alerting, so the team can see what is happening inside their system at any time and get notified before customers do.
+    Prometheus -->|scrape /probe| Blackbox
+    Prometheus -->|evaluate rules| Alerts[prometheus/alerts.yml]
+    Grafana[Grafana :3000] -->|PromQL| Prometheus
 
----
-
-## 2. The System
-
-Three small services are provided in the [`app/`](./app/) directory:
-
-| Service                | Port | What it does                        |
-| ---------------------- | ---- | ----------------------------------- |
-| `order-service`        | 3001 | Creates and lists orders            |
-| `tracking-service`     | 3002 | Updates and returns delivery status |
-| `notification-service` | 3003 | Logs notification events            |
-
-Each service has a `/health` endpoint and a `/metrics` endpoint that exposes [Prometheus-compatible metrics](https://prometheus.io/docs/instrumenting/exposition_formats/).
-
-Run all three locally:
-
-```bash
-docker compose up --build
+    Operator[Operator] --> Grafana
+    Operator --> Prometheus
 ```
 
-Do not change the business logic of any service. You may add environment variable support or adjust how metrics are exposed if needed.
+## Repository Layout
 
----
+```text
+dev-ops/WatchTower/
+├── README.md
+├── docs/screenshots/README.md
+└── app/
+    ├── .env.example
+    ├── docker-compose.yml
+    ├── order-service/
+    ├── tracking-service/
+    ├── notification-service/
+    ├── prometheus/
+    │   ├── prometheus.yml
+    │   ├── alerts.yml
+    │   ├── blackbox.yml
+    │   └── tests.yml
+    └── grafana/
+        ├── provisioning/
+        │   ├── datasources/prometheus.yml
+        │   └── dashboards/dashboards.yml
+        └── dashboards/watchtower.json
+```
 
-## 3. The Assignment
+## Setup
 
-### Part 1 - Unified Local Environment
+Prerequisites: Docker and Docker Compose v2.
 
-**Deliverable:** A `docker-compose.yml` that runs the entire stack together.
+```bash
+cd dev-ops/WatchTower/app
+cp .env.example .env
+docker compose up --build -d
+docker compose ps
+```
 
-Requirements:
+Services are exposed on the host using the ports in `.env`:
 
-- All three app services must start with `docker compose up`.
-- Each service must have its port mapped to the host for local testing.
-- Services must be on a shared Docker network so they can communicate by service name.
-- All configuration (ports, service names) must be passed via environment variables from an `.env` file. Include a `.env.example` with placeholder values.
+| Component | URL |
+| --- | --- |
+| order-service | http://localhost:3001 |
+| tracking-service | http://localhost:3002 |
+| notification-service | http://localhost:3003 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
+| blackbox-exporter | http://localhost:9115 |
 
----
+Grafana uses `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` from `.env` (defaults in `.env.example` are `admin` / `change-me`).
 
-### Part 2 - Metrics Collection
+### Verify the stack
 
-**Deliverable:** Prometheus added to the `docker-compose.yml` and configured to scrape all three services.
+```bash
+curl -s http://localhost:3001/health
+curl -s http://localhost:3002/health
+curl -s http://localhost:3003/health
+```
 
-Requirements:
+Prometheus targets:
 
-- Add a **Prometheus** container to your Compose file.
-- Write a `prometheus.yml` configuration file that scrapes the `/metrics` endpoint of each service every 15 seconds.
-- Prometheus UI must be accessible at `http://localhost:9090`.
-- Verify it works: the Prometheus "Targets" page (`/targets`) must show all three services as **UP**.
+```bash
+curl -s http://localhost:9090/api/v1/targets | jq \
+  '.data.activeTargets[] | {job: .labels.job, service: .labels.service, health}'
+```
 
----
+Expected: the three app scrape jobs and all blackbox health targets report `"health": "up"`.
 
-### Part 3 - Dashboards
+Alert rules loaded:
 
-**Deliverable:** Grafana added to the Compose stack with a pre-built dashboard.
+```bash
+curl -s http://localhost:9090/api/v1/rules | jq \
+  '.data.groups[].rules[] | {name, state, health}'
+```
 
-Requirements:
+Expected: `ServiceDown`, `HighErrorRate`, and `ServiceNotScraping` are loaded and healthy.
 
-- Add a **Grafana** container to your Compose file. It must use Prometheus as its data source.
-- Grafana must be accessible at `http://localhost:3000`.
-- Create a dashboard (exported as JSON in `grafana/dashboards/`) that displays **at minimum**:
-  - HTTP request rate for each service
-  - Error rate (5xx responses) for each service
-  - Current health status of each service
-- The dashboard must load automatically when Grafana starts, with no manual import steps. Use [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/) to achieve this.
+Grafana dashboard provisioned automatically:
 
----
+```bash
+curl -s -u admin:change-me \
+  'http://localhost:3000/api/search?query=WatchTower' | jq
+```
 
-### Part 4 - Alerting
+Open http://localhost:3000 and select the **WatchTower Overview** dashboard under the **WatchTower** folder. No manual import is required.
 
-**Deliverable:** Alert rules defined in a `prometheus/alerts.yml` file.
+Stop the stack with:
 
-Write alerting rules for the following conditions:
+```bash
+docker compose down
+```
 
-| Alert Name           | Condition                                                                  | Severity |
-| -------------------- | -------------------------------------------------------------------------- | -------- |
-| `ServiceDown`        | Any service's `/health` returns non-200 for more than 1 minute             | critical |
-| `HighErrorRate`      | More than 5% of requests result in 5xx errors over a 5-minute window       | warning  |
-| `ServiceNotScraping` | Prometheus has not received metrics from a service for more than 2 minutes | warning  |
+## Dashboard Walkthrough
 
-Requirements:
+Screenshot placeholders are referenced below. See `docs/screenshots/README.md` for capture instructions.
 
-- Rules must be loaded into Prometheus via the `prometheus.yml` config.
-- Each rule must include a human-readable `summary` and `description` annotation.
-- Document in your README how you tested that each alert fires correctly.
+### Prometheus Targets
 
----
+![Prometheus targets](docs/screenshots/prometheus-targets.png)
 
-### Part 5 - Structured Logging
+Shows every configured scrape target. The three service jobs should be `UP`, and the blackbox `blackbox-health` job should show all three `/health` probes `UP`.
 
-**Deliverable:** Documentation in your README.
+### Grafana Dashboard
 
-Each service already logs to stdout. Your task:
+![Grafana dashboard](docs/screenshots/grafana-dashboard.png)
 
-- Configure the Docker Compose log driver to write logs in JSON format.
-- Show a command a developer can run to:
-  1. View live logs from all services at once.
-  2. Filter logs to show only errors from a specific service.
-- Document both commands in your README with example output.
+The provisioned **WatchTower Overview** dashboard contains:
 
----
+- **HTTP Request Rate by Service** - request rate per service over a 5-minute window, excluding `/metrics` and `/health` traffic.
+- **5xx Error Rate by Service** - percentage of requests returning 5xx responses over a 5-minute window.
+- **Current Health Status** - blackbox `/health` probe result per service, mapped to `UP` (green) or `DOWN` (red).
+- **Prometheus Scrape Status** - `up` metric per service, showing whether Prometheus can scrape `/metrics`.
+- **24h Uptime** (bonus) - percentage of successful blackbox health probes over the past 24 hours.
 
-## 4. Bonus (Optional)
+### Prometheus Alerts
 
-Pick **one** if you want to go further:
+![Prometheus alerts](docs/screenshots/prometheus-alerts.png)
 
-- **Alertmanager:** Route `critical` alerts to a webhook or email using [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/).
-- **Loki:** Add [Grafana Loki](https://grafana.com/oss/loki/) to the stack for log aggregation and build a Logs panel in your dashboard.
-- **Uptime graph:** Add a panel to your Grafana dashboard that visualises service uptime percentage over the past 24 hours.
+Shows firing and pending alert rules from `prometheus/alerts.yml`.
 
-Describe what you added and why in your README.
+## Alert Testing
 
----
+Alert rules live in `app/prometheus/alerts.yml` and are loaded by `app/prometheus/prometheus.yml`.
 
-## 5. Documentation Requirements
+### Automated rule tests
 
-Your final `README.md` must replace these instructions and cover:
+```bash
+cd dev-ops/WatchTower/app
+docker compose up -d prometheus
+docker compose exec prometheus \
+  sh -c 'cd /etc/prometheus && promtool test rules tests.yml'
+```
 
-1. **Architecture diagram** - show the full observability stack (services → Prometheus → Grafana → alerts).
-2. **Setup instructions** - how to start the stack and verify everything is working.
-3. **Dashboard walkthrough** - a screenshot and short description of each panel.
-4. **Alert testing** - how you confirmed each alert fires correctly.
-5. **Log commands** - the two log commands from Part 5 with example output.
+`tests.yml` covers all three rules, including a synthetic `HighErrorRate` case with 5xx and 200 request counters. This isolates each rule without needing live production-style traffic.
 
----
+Also validate rule syntax:
 
-## 6. Submission Instructions
+```bash
+docker compose exec prometheus \
+  promtool check rules /etc/prometheus/alerts.yml
+```
 
-1. **Fork** this repository.
-2. Complete all five parts in your fork.
-3. Replace this README with your own documentation as outlined above.
-4. Submit your repo link via the [online form](https://forms.cloud.microsoft/e/f3FF83LVz3).
+### `ServiceDown`
 
----
+1. Stop one service:
 
-## ⚠️ Pre-Submission Checklist
+   ```bash
+   docker compose stop tracking-service
+   ```
 
-### Stack
+2. Wait more than 1 minute.
 
-- [ ] `docker compose up --build` starts all services, Prometheus, and Grafana with no errors.
-- [ ] A `.env.example` file is committed; the real `.env` is not.
-- [ ] Prometheus `/targets` shows all three services as **UP**.
+3. Check the firing alerts:
+
+   ```bash
+   curl -s http://localhost:9090/api/v1/alerts | jq \
+     '.data.alerts[] | {alert: .labels.alertname, state, service: .labels.service}'
+   ```
+
+4. Confirm `ServiceDown` is `firing` for `tracking-service` with severity `critical`.
+
+5. Restore the service:
+
+   ```bash
+   docker compose start tracking-service
+   ```
+
+6. Confirm the alert returns to inactive after the next evaluations and healthy probes.
+
+### `ServiceNotScraping`
+
+1. Stop one service:
+
+   ```bash
+   docker compose stop notification-service
+   ```
+
+2. Wait more than 2 minutes.
+
+3. Query `/api/v1/alerts` as above and confirm `ServiceNotScraping` is `firing` for `notification-service` with severity `warning`.
+
+4. Restore the service:
+
+   ```bash
+   docker compose start notification-service
+   ```
+
+Because a stopped container fails both its scrape and its health probe, `ServiceDown` and `ServiceNotScraping` can overlap during a full outage. `ServiceDown` is evaluated from the blackbox health probe (`probe_success`) and fires after 1 minute; `ServiceNotScraping` is evaluated from Prometheus scrape health (`up`) and fires after 2 minutes. The `promtool` tests isolate both conditions.
+
+### `HighErrorRate`
+
+`order-service` returns a 500 when a request body parses to `null`, because the handler destructures `req.body`. Generate repeated 5xx responses:
+
+```bash
+for i in $(seq 1 60); do
+  curl -s -o /dev/null -X POST \
+    -H 'Content-Type: application/json' \
+    -d 'null' \
+    http://localhost:3001/orders
+  sleep 2
+done
+```
+
+Wait for the 5-minute rate window and the 1-minute `for` duration to pass, then check:
+
+```bash
+curl -s http://localhost:9090/api/v1/alerts | jq \
+  '.data.alerts[] | {alert: .labels.alertname, state, service: .labels.service}'
+```
+
+Confirm `HighErrorRate` is `firing` for `order-service` with severity `warning`. Stop sending errors and confirm the alert resolves after the 5-minute window clears.
+
+## Logging
+
+All services use Docker Compose's `json-file` log driver with rotation (`max-size: 10m`, `max-file: 3`). Service startup and notification events are already emitted as JSON lines.
+
+### Live logs from all services
+
+```bash
+cd dev-ops/WatchTower/app
+docker compose logs -f
+```
+
+Example output:
+
+```text
+order-service        | {"level":"info","service":"order-service","msg":"Listening on port 3001"}
+tracking-service     | {"level":"info","service":"tracking-service","msg":"Listening on port 3002"}
+notification-service | {"level":"info","service":"notification-service","msg":"Listening on port 3003"}
+```
+
+### Errors from a specific service
+
+```bash
+cd dev-ops/WatchTower/app
+docker compose logs -f --no-log-prefix order-service | grep -iE 'error|exception'
+```
+
+To generate an error, send a JSON `null` body to `order-service`:
+
+```bash
+curl -X POST \
+  -H 'Content-Type: application/json' \
+  -d 'null' \
+  http://localhost:3001/orders
+```
+
+Example filtered output:
+
+```text
+TypeError: Cannot destructure property 'item' of 'req.body' as it is null.
+    at /app/index.js:43:11
+```
+
+For structured JSON error events emitted by a service, use `jq` instead:
+
+```bash
+docker compose logs -f --no-log-prefix order-service \
+  | jq -c 'select(.level == "error")'
+```
+
+## Bonus: 24h Uptime Graph
+
+The **24h Uptime** panel uses:
+
+```promql
+avg_over_time(probe_success{job="blackbox-health"}[24h]) * 100
+```
+
+It shows the percentage of successful blackbox health probes for each service over the past 24 hours. It was added because it reuses the existing blackbox health signal and gives Reyla a quick view of whether services have been continuously healthy, without extra infrastructure.
+
+## Design Decisions
+
+- **Blackbox exporter for health**: `/metrics` is a Prometheus exposition endpoint, while `/health` returns JSON. Probing `/health` with blackbox-exporter directly measures the endpoint required by the `ServiceDown` alert and separates health failures from scrape failures.
+- **Separate `probe_success` and `up` signals**: `ServiceDown` uses `probe_success`; `ServiceNotScraping` uses `up`. This makes the two alerts meaningful even when their conditions overlap during a full outage.
+- **Consistent `service` label**: Every scrape target carries a `service` label so PromQL, dashboard legends, and alert annotations group cleanly by service.
+- **Grafana provisioning**: Datasource and dashboard are mounted as provisioned files, so the dashboard loads automatically on startup with no manual import.
+- **Environment-driven configuration**: Host ports, credentials, and container/host names come from `.env`. Docker Compose cannot interpolate service names used as YAML keys, so the Compose service keys remain fixed (`order-service`, etc.) and are used as stable Docker DNS names by Prometheus.
+- **JSON log driver**: Every service uses `json-file` with log rotation to avoid unbounded disk growth while preserving Docker's JSON log envelope.
+
+## Pre-Submission Checklist
+
+- [ ] `docker compose up --build` starts all services, Prometheus, blackbox-exporter, and Grafana without errors.
+- [ ] `.env.example` is committed; `.env` is not committed.
+- [ ] Prometheus `/targets` shows all three service scrape targets and health probes as `UP`.
 - [ ] Grafana dashboard loads automatically without manual import.
-
-### Alerts
-
-- [ ] All three alert rules are present in `prometheus/alerts.yml`.
-- [ ] Each rule has a `summary` and `description` annotation.
-- [ ] README explains how you tested each alert.
-
-### Documentation
-
-- [ ] Architecture diagram is included.
+- [ ] All three alert rules are present in `app/prometheus/alerts.yml`.
+- [ ] Each rule has `summary` and `description` annotations.
+- [ ] README documents how each alert was tested.
 - [ ] Both log commands are documented with example output.
-- [ ] This README has been replaced with your own documentation.
-- [ ] Commit history shows progress over time (not a single upload commit).
-- [ ] GitHub repository is set to **Public**.
+- [ ] Screenshots are added under `docs/screenshots/` following `docs/screenshots/README.md`.
+- [ ] Commit history shows progress over time.
+- [ ] GitHub repository is public.
