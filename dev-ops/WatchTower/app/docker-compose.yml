@@ -1,21 +1,70 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   order-service:
     build: ./order-service
+    container_name: ${ORDER_SERVICE_NAME:-order-service}
+    hostname: ${ORDER_SERVICE_NAME:-order-service}
     ports:
-      - "3001:3001"
+      - "${ORDER_SERVICE_PORT:-3001}:${ORDER_SERVICE_PORT:-3001}"
     environment:
-      - PORT=3001
+      PORT: ${ORDER_SERVICE_PORT:-3001}
+      SERVICE_NAME: ${ORDER_SERVICE_NAME:-order-service}
+    networks:
+      - watchtower
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${ORDER_SERVICE_PORT:-3001}/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
 
   tracking-service:
     build: ./tracking-service
+    container_name: ${TRACKING_SERVICE_NAME:-tracking-service}
+    hostname: ${TRACKING_SERVICE_NAME:-tracking-service}
     ports:
-      - "3002:3002"
+      - "${TRACKING_SERVICE_PORT:-3002}:${TRACKING_SERVICE_PORT:-3002}"
     environment:
-      - PORT=3002
+      PORT: ${TRACKING_SERVICE_PORT:-3002}
+      SERVICE_NAME: ${TRACKING_SERVICE_NAME:-tracking-service}
+    networks:
+      - watchtower
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${TRACKING_SERVICE_PORT:-3002}/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
 
   notification-service:
     build: ./notification-service
+    container_name: ${NOTIFICATION_SERVICE_NAME:-notification-service}
+    hostname: ${NOTIFICATION_SERVICE_NAME:-notification-service}
     ports:
-      - "3003:3003"
+      - "${NOTIFICATION_SERVICE_PORT:-3003}:${NOTIFICATION_SERVICE_PORT:-3003}"
     environment:
-      - PORT=3003
+      PORT: ${NOTIFICATION_SERVICE_PORT:-3003}
+      SERVICE_NAME: ${NOTIFICATION_SERVICE_NAME:-notification-service}
+    networks:
+      - watchtower
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${NOTIFICATION_SERVICE_PORT:-3003}/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+networks:
+  watchtower:
+    driver: bridge
