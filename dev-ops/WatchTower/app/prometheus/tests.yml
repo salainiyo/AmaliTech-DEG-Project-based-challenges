@@ -1,0 +1,56 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-health",service="order-service",instance="http://order-service:3001/health"}'
+        values: '0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: blackbox-health
+              service: order-service
+              instance: http://order-service:3001/health
+            exp_annotations:
+              summary: "Service order-service is down"
+              description: "Health checks for order-service (http://order-service:3001/health) have been failing for more than 1 minute."
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="order-service",service="order-service",instance="order-service:3001"}'
+        values: '0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceNotScraping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: order-service
+              service: order-service
+              instance: order-service:3001
+            exp_annotations:
+              summary: "Prometheus cannot scrape order-service"
+              description: "Prometheus has not received metrics from order-service (order-service:3001) for more than 2 minutes."
+
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="order-service",service="order-service",method="POST",route="/orders",status="500"}'
+        values: '0 60 120 180 240 300 360 420'
+      - series: 'http_requests_total{job="order-service",service="order-service",method="POST",route="/orders",status="200"}'
+        values: '0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: order-service
+            exp_annotations:
+              summary: "High 5xx error rate on order-service"
+              description: "order-service is returning more than 5% 5xx responses over a 5-minute window (current: 100%)."
