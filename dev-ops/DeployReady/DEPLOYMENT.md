@@ -20,17 +20,11 @@ AWS was chosen because it provides all of the required primitives in one place: 
 
 ### Why EC2 instead of another AWS service
 
-The challenge explicitly requires a virtual machine with Docker installed. EC2 gives direct control over the VM, Docker Engine, the Compose stack, and the host firewall. Managed alternatives were considered:
-
-- **ECS/Fargate** — removes host management, but the challenge asks for a VM and the extra control plane would hide the Docker/Compose work.
-- **Elastic Beanstalk** — abstracts the VM and deployment process, which makes the pipeline less explicit.
-- **Lambda** — not a persistent VM or Docker Compose host.
-
-GCP (`e2-micro`) and Azure (`B1s`) would also satisfy the requirement. AWS was selected because the account, IAM/SSM integration, and CloudWatch alarms were already available and familiar.
+The challenge explicitly requires a virtual machine with Docker installed. EC2 gives direct control over the VM, Docker Engine, the Compose stack, and the host firewall.
 
 ### Tradeoffs
 
-A single EC2 instance is simple and low-cost, but it is a single point of failure: no autoscaling, no zero-downtime deploy, and no managed load balancer. For this challenge that is an acceptable tradeoff; a production version would use a load balancer, multiple instances or a managed container service, and infrastructure as code.
+A single EC2 instance is simple and low-cost, but it is a single point of failure: no autoscaling, no zero-downtime deploy, and no managed load balancer.
 
 ## 2. Virtual machine setup
 
