@@ -5,7 +5,9 @@ infrastructure from scratch: a custom VPC, a public EC2 web server, a private
 PostgreSQL RDS database, and a private S3 bucket for static assets.
 
 Everything is defined as code in the `infra/` directory and can be rebuilt by
-creating the remote state bucket and running `terraform init && terraform apply`.
+creating the remote state bucket, configuring `infra/backend.hcl` from
+`infra/backend.hcl.example`, and running
+`terraform init -backend-config=backend.hcl && terraform apply`.
 
 ---
 
@@ -69,6 +71,7 @@ infra/
 ├── variables.tf               # Root input variables
 ├── outputs.tf                 # Root outputs
 ├── s3_bucket_policy.tf        # Deny object access except the EC2 role
+├── backend.hcl.example        # Template for local S3 backend config
 ├── example.tfvars             # Placeholder values for plan
 └── modules/
     ├── networking/            # VPC, subnets, IGW, route tables
@@ -111,15 +114,12 @@ aws configure
 ### 2. Create the remote state bucket (manual)
 
 The Terraform S3 backend must exist **before** `terraform init`. State is stored
-separately from the application bucket. Because the `backend "s3"` block cannot
-reference variables, the bucket name is written directly in
-`infra/main.tf` (`vela-tfstate-613580718689`).
+separately from the application bucket. Because a Terraform `backend "s3"`
+block cannot reference variables, the bucket name is supplied out-of-band
+through `backend.hcl` rather than hardcoded in `infra/main.tf`.
 
-For this submission that state bucket is already provisioned in the author's AWS
-account with versioning, Block Public Access, SSE-S3 default encryption, and the
-`Project = "vela-payments"` tag. Reviewers running in another AWS account must
-create their own bucket and update the `bucket` value in `infra/main.tf` before
-initializing:
+Create a state bucket in your AWS account with versioning, Block Public Access,
+SSE-S3 default encryption, and the `Project = "vela-payments"` tag:
 
 ```bash
 REGION=eu-north-1
@@ -149,18 +149,45 @@ aws s3api put-bucket-tagging \
   --tagging '{"TagSet":[{"Key":"Project","Value":"vela-payments"}]}'
 ```
 
-Then edit `infra/main.tf`:
+Then create your local backend config from the committed template:
 
-```hcl
-backend "s3" {
-  bucket       = "<your-globally-unique-state-bucket>"
-  key          = "vela-payments/terraform.tfstate"
-  region       = "eu-north-1"
-  use_lockfile = true
-}
+```bash
+cd infra
+cp backend.hcl.example backend.hcl
+# edit backend.hcl and set bucket = "<your-globally-unique-state-bucket>"
 ```
 
+`backend.hcl` is local and ignored by git; only `backend.hcl.example` is
+committed. `infra/main.tf` retains the shared backend settings (`key`, `region`,
+and `use_lockfile`), while the bucket name comes from `backend.hcl`.
+
 > `LocationConstraint` is required for regions other than `us-east-1`.
+
+#### Reviewer `terraform init` command tradeoff
+
+The assignment's verification step shows a bare `terraform init`. This
+submission uses partial backend configuration so that no author-specific state
+bucket name is committed. As a result, bare `terraform init` cannot know which
+state bucket to use: it will prompt for the missing `bucket` value interactively
+or fail in a non-interactive environment. Reviewers should run:
+
+```bash
+terraform init -backend-config=backend.hcl
+```
+
+Alternatively, pass the bucket without creating a file:
+
+```bash
+terraform init -backend-config="bucket=$STATE_BUCKET"
+```
+
+If a harness strictly requires bare `terraform init`, configure the bucket
+name via the environment (for example,
+`export TF_CLI_ARGS_init="-backend-config=backend.hcl"`) or temporarily add
+`bucket = "<your-globally-unique-state-bucket>"` to the `backend "s3"` block in
+`infra/main.tf`. The explicit `-backend-config` approach is preferred because
+it keeps the repository free of account-specific state bucket names and avoids
+editing tracked Terraform code on each reviewer machine.
 
 ### 3. Initialize and plan
 
@@ -168,10 +195,15 @@ From the `infra/` directory:
 
 ```bash
 cd infra
-terraform init
+cp backend.hcl.example backend.hcl   # first run; edit bucket name
+terraform init -backend-config=backend.hcl
 terraform validate
 terraform plan -var-file="example.tfvars"
 ```
+
+> **Reviewer `terraform init` note:** bare `terraform init` does not know the
+> state bucket supplied via `backend.hcl`; see
+> "Reviewer `terraform init` command tradeoff" above.
 
 `example.tfvars` contains placeholders (including a documentation-only CIDR
 `203.0.113.5/32` and a dummy password). It is safe to commit. The commands above

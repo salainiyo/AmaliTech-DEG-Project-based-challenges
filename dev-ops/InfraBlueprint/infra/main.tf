@@ -9,7 +9,6 @@ terraform {
   }
 
   backend "s3" {
-    bucket       = "vela-tfstate-613580718689"
     key          = "vela-payments/terraform.tfstate"
     region       = "eu-north-1"
     use_lockfile = true
