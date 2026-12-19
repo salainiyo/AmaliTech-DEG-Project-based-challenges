@@ -4,10 +4,12 @@ Terraform configuration that provisions Vela Payments' two-tier web application
 infrastructure from scratch: a custom VPC, a public EC2 web server, a private
 PostgreSQL RDS database, and a private S3 bucket for static assets.
 
-Everything is defined as code in the `infra/` directory and can be rebuilt by
-creating the remote state bucket, configuring `infra/backend.hcl` from
-`infra/backend.hcl.example`, and running
-`terraform init -backend-config=backend.hcl && terraform apply`.
+Everything is defined as code in the `infra/` directory. From `infra/`, run
+`terraform init && terraform validate && terraform plan -var-file="example.tfvars"`
+to review the infrastructure; for a real deployment, use `terraform apply` with
+real values. State uses the local backend by default so bare `terraform init`
+works directly in any reviewer AWS account; an optional remote S3 backend setup
+is documented below.
 
 ---
 
@@ -67,11 +69,12 @@ Security relationships:
 
 ```
 infra/
-├── main.tf                    # Terraform/backend/provider + module wiring
+├── main.tf                    # Terraform/local backend, provider, module wiring
 ├── variables.tf               # Root input variables
 ├── outputs.tf                 # Root outputs
 ├── s3_bucket_policy.tf        # Deny object access except the EC2 role
-├── backend.hcl.example        # Template for local S3 backend config
+├── backend.s3.tf.example      # Optional remote S3 backend block
+├── backend.hcl.example        # Template for optional S3 backend bucket config
 ├── example.tfvars             # Placeholder values for plan
 └── modules/
     ├── networking/            # VPC, subnets, IGW, route tables
@@ -95,9 +98,8 @@ Each module exposes the outputs needed by the root wiring:
 
 ### Prerequisites
 
-- [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.10 with the
-  AWS provider (~> 5.0). Terraform 1.10+ is required for S3-native state
-  locking via `use_lockfile`.
+- [Terraform](https://developer.hashicorp.com/terraform/install) >= 1.5 with the
+  AWS provider (~> 5.0).
 - AWS CLI configured with credentials that can manage VPC, EC2, RDS, S3, and
   IAM resources. **Never commit credentials** — use environment variables or
   `~/.aws/credentials`.
@@ -111,103 +113,94 @@ aws configure
 # or export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=eu-west-1
 ```
 
-### 2. Create the remote state bucket (manual)
+### 2. State backend
 
-The Terraform S3 backend must exist **before** `terraform init`. State is stored
-separately from the application bucket. Because a Terraform `backend "s3"`
-block cannot reference variables, the bucket name is supplied out-of-band
-through `backend.hcl` rather than hardcoded in `infra/main.tf`.
+The committed configuration uses Terraform's local backend
+(`backend "local" {}` in `infra/main.tf`), storing state in
+`infra/terraform.tfstate`. This keeps the reviewer workflow simple: no
+account-specific S3 bucket or `-backend-config` argument is needed for bare
+`terraform init`. Local state files are ignored by `.gitignore`.
 
-The state bucket is kept in `eu-north-1` to match the committed `backend "s3"`
-configuration in `infra/main.tf`; the provider deploys application resources to
-`var.aws_region` (`eu-west-1` in the example). The two regions are independent.
+#### Optional: use a remote S3 backend
 
-Create a state bucket in your AWS account with versioning, Block Public Access,
-SSE-S3 default encryption, and the `Project = "vela-payments"` tag:
+For shared or production use, enable remote state in S3:
 
-```bash
-STATE_REGION=eu-north-1
-STATE_BUCKET=<your-globally-unique-state-bucket>
+1. Create a state bucket in your AWS account with versioning, Block Public
+   Access, SSE-S3 default encryption, and the `Project = "vela-payments"` tag:
 
-aws s3api create-bucket \
-  --bucket "$STATE_BUCKET" \
-  --region "$STATE_REGION" \
-  --create-bucket-configuration LocationConstraint="$STATE_REGION"
+   ```bash
+   STATE_REGION=eu-north-1
+   STATE_BUCKET=<your-globally-unique-state-bucket>
 
-aws s3api put-bucket-versioning \
-  --bucket "$STATE_BUCKET" \
-  --versioning-configuration Status=Enabled
+   aws s3api create-bucket \
+     --bucket "$STATE_BUCKET" \
+     --region "$STATE_REGION" \
+     --create-bucket-configuration LocationConstraint="$STATE_REGION"
 
-aws s3api put-public-access-block \
-  --bucket "$STATE_BUCKET" \
-  --public-access-block-configuration \
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+   aws s3api put-bucket-versioning \
+     --bucket "$STATE_BUCKET" \
+     --versioning-configuration Status=Enabled
 
-aws s3api put-bucket-encryption \
-  --bucket "$STATE_BUCKET" \
-  --server-side-encryption-configuration \
-  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+   aws s3api put-public-access-block \
+     --bucket "$STATE_BUCKET" \
+     --public-access-block-configuration \
+     BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 
-aws s3api put-bucket-tagging \
-  --bucket "$STATE_BUCKET" \
-  --tagging '{"TagSet":[{"Key":"Project","Value":"vela-payments"}]}'
-```
+   aws s3api put-bucket-encryption \
+     --bucket "$STATE_BUCKET" \
+     --server-side-encryption-configuration \
+     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 
-Then create your local backend config from the committed template:
+   aws s3api put-bucket-tagging \
+     --bucket "$STATE_BUCKET" \
+     --tagging '{"TagSet":[{"Key":"Project","Value":"vela-payments"}]}'
+   ```
 
-```bash
-cd infra
-cp backend.hcl.example backend.hcl
-# edit backend.hcl and set bucket = "<your-globally-unique-state-bucket>"
-```
+   > `LocationConstraint` is required for regions other than `us-east-1`.
 
-`backend.hcl` is local and ignored by git; only `backend.hcl.example` is
-committed. `infra/main.tf` retains the shared backend settings (`key`, `region`,
-and `use_lockfile`), while the bucket name comes from `backend.hcl`.
+2. Create the local backend config from the committed template:
 
-> `LocationConstraint` is required for regions other than `us-east-1`.
+   ```bash
+   cd infra
+   cp backend.hcl.example backend.hcl
+   # edit backend.hcl and set bucket = "<your-globally-unique-state-bucket>"
+   ```
 
-#### Reviewer `terraform init` command tradeoff
+   `backend.hcl` keeps the account-specific bucket name out of git and is
+   ignored by `.gitignore`.
 
-The assignment's verification step shows a bare `terraform init`. This
-submission uses partial backend configuration so that no author-specific state
-bucket name is committed. As a result, bare `terraform init` cannot know which
-state bucket to use: it will prompt for the missing `bucket` value interactively
-or fail in a non-interactive environment. Reviewers should run:
+3. Replace the `backend "local" {}` block in `infra/main.tf` with the S3 backend
+   block from `infra/backend.s3.tf.example`:
 
-```bash
-terraform init -backend-config=backend.hcl
-```
+   ```hcl
+   backend "s3" {
+     key    = "vela-payments/terraform.tfstate"
+     region = "eu-north-1"
+   }
+   ```
 
-Alternatively, pass the bucket without creating a file:
+   The optional state bucket is in `eu-north-1`; this is independent of the
+   provider deployment region (`eu-west-1` in the example).
 
-```bash
-terraform init -backend-config="bucket=$STATE_BUCKET"
-```
+4. Initialize the remote backend:
 
-If a harness strictly requires bare `terraform init`, configure the bucket
-name via the environment (for example,
-`export TF_CLI_ARGS_init="-backend-config=backend.hcl"`) or temporarily add
-`bucket = "<your-globally-unique-state-bucket>"` to the `backend "s3"` block in
-`infra/main.tf`. The explicit `-backend-config` approach is preferred because
-it keeps the repository free of account-specific state bucket names and avoids
-editing tracked Terraform code on each reviewer machine.
+   ```bash
+   terraform init -backend-config=backend.hcl
+   ```
+
+   If local state already exists and you want to migrate it, use
+   `terraform init -backend-config=backend.hcl -migrate-state`.
 
 ### 3. Initialize and plan
 
-From the `infra/` directory:
+From the `infra/` directory, using the default local backend:
 
 ```bash
 cd infra
-cp backend.hcl.example backend.hcl   # first run; edit bucket name
-terraform init -backend-config=backend.hcl
+terraform init
 terraform validate
 terraform plan -var-file="example.tfvars"
 ```
-
-> **Reviewer `terraform init` note:** bare `terraform init` does not know the
-> state bucket supplied via `backend.hcl`; see
-> "Reviewer `terraform init` command tradeoff" above.
 
 `example.tfvars` contains placeholders (including a documentation-only CIDR
 `203.0.113.5/32` and a dummy password). It is safe to commit. The commands above
@@ -279,10 +272,12 @@ committed.
    enabled so the bucket is never exposed publicly; versioning preserves object
    history and protects against accidental overwrites/deletes.
 
-4. **Remote S3 backend with native locking.** State is stored in S3 (using
-   `use_lockfile = true` for locking, so no DynamoDB table is needed), enabling
-   safe shared state and recovery if a local machine is lost. The state bucket
-   is separate from the application bucket.
+4. **Reviewer-safe local state default with optional S3 backend.** The committed
+   configuration uses a local backend so bare `terraform init` and plan work in
+   any reviewer account without pre-creating an account-specific state bucket.
+   For shared production use, `backend.s3.tf.example`,
+   `backend.hcl.example`, and the README bootstrap steps show how to enable a
+   remote S3 backend; local state files and `backend.hcl` stay gitignored.
 
 5. **Least-privilege networking and variable-driven configuration.** SSH is
    restricted to `allowed_ssh_cidr`, not `0.0.0.0/0`; subnets, CIDRs, region,
@@ -303,9 +298,10 @@ committed.
 8. **Region and instance type aligned with the assignment.** The example
    deploys to `eu-west-1`, which supports both `t2.micro` (EC2) and
    `db.t3.micro` (RDS). Using the literal `t2.micro` default avoids an
-   unnecessary discrepancy with the assignment. The S3 state bucket remains in
-   `eu-north-1` because the backend region is independent of the provider
-   deployment region; moving it would require a separate state-bucket migration.
+   unnecessary discrepancy with the assignment. The optional S3 backend example
+   keeps its state bucket in `eu-north-1` because the backend region is
+   independent of the provider deployment region; moving it would require a
+   separate state-bucket migration.
 
 ---
 

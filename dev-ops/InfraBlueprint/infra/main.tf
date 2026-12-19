@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.10"
+  required_version = ">= 1.5"
 
   required_providers {
     aws = {
@@ -8,11 +8,7 @@ terraform {
     }
   }
 
-  backend "s3" {
-    key          = "vela-payments/terraform.tfstate"
-    region       = "eu-north-1"
-    use_lockfile = true
-  }
+  backend "local" {}
 }
 
 provider "aws" {

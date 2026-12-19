@@ -1,0 +1,6 @@
+terraform {
+  backend "s3" {
+    key    = "vela-payments/terraform.tfstate"
+    region = "eu-north-1"
+  }
+}
