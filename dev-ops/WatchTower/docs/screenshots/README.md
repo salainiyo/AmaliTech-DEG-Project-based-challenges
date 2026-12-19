@@ -26,9 +26,10 @@ Capture these screenshots and save them in this directory:
    - Trigger the error with:
 
      ```bash
+     PAYLOAD=$(python3 -c 'print("{\"item\":" + "["*5000 + "1" + "]"*5000 + ",\"quantity\":1}")')
      curl -X POST \
        -H 'Content-Type: application/json' \
-       -d 'null' \
+       -d "$PAYLOAD" \
        http://localhost:3001/orders
      ```
 

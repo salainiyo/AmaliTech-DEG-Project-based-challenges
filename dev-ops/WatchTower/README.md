@@ -226,13 +226,14 @@ Because a stopped container fails both its scrape and its health probe, `Service
 
 ### `HighErrorRate`
 
-`order-service` returns a 500 when a request body parses to `null`, because the handler destructures `req.body`. Generate repeated 5xx responses:
+The provided services do not have a route that intentionally returns 5xx. To generate real 500 responses without changing service code, send `order-service` a deeply nested JSON value that exceeds the JavaScript call stack limit during response serialization:
 
 ```bash
+PAYLOAD=$(python3 -c 'print("{\"item\":" + "["*5000 + "1" + "]"*5000 + ",\"quantity\":1}")')
 for i in $(seq 1 60); do
   curl -s -o /dev/null -X POST \
     -H 'Content-Type: application/json' \
-    -d 'null' \
+    -d "$PAYLOAD" \
     http://localhost:3001/orders
   sleep 2
 done
@@ -273,20 +274,22 @@ cd dev-ops/WatchTower/app
 docker compose logs -f --no-log-prefix order-service | grep -iE 'error|exception'
 ```
 
-To generate an error, send a JSON `null` body to `order-service`:
+To generate an error, send `order-service` a deeply nested JSON value:
 
 ```bash
+PAYLOAD=$(python3 -c 'print("{\"item\":" + "["*5000 + "1" + "]"*5000 + ",\"quantity\":1}")')
 curl -X POST \
   -H 'Content-Type: application/json' \
-  -d 'null' \
+  -d "$PAYLOAD" \
   http://localhost:3001/orders
 ```
 
 Example filtered output:
 
 ```text
-TypeError: Cannot destructure property 'item' of 'req.body' as it is null.
-    at /app/index.js:43:11
+RangeError: Maximum call stack size exceeded
+    at JSON.stringify (<anonymous>)
+    at stringify (/app/node_modules/express/lib/response.js:1170:19)
 ```
 
 For structured JSON error events emitted by a service, use `jq` instead:
