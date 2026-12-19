@@ -76,6 +76,47 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200 
 
 Compose configures the `json-file` driver with `max-size: 10m` and `max-file: 3`, so logs are rotated automatically. See `OBSERVABILITY.md` for monitoring and failure playbook details.
 
+## 6. Bonus: automated rollback
+
+**Chosen bonus:** Implement a rollback step in the pipeline that re-deploys the previous image if the health check fails after deploy.
+
+### What was added
+
+The EC2 deploy script keeps a local `:previous` image tag so a failed release can be reverted without rebuilding:
+
+1. Before pulling the new image, tag the currently running image as `:previous`.
+2. Pull the new `:latest` image and start the stack with `docker compose up -d`.
+3. Check the new release with `curl -f http://localhost:80/health`.
+4. If the health check fails:
+   - stop the stack,
+   - remove the bad `:latest` image,
+   - retag `:previous` as `:latest`,
+   - start the stack again,
+   - exit non-zero so the SSM command and GitHub Actions workflow fail.
+5. If the health check succeeds, remove the `:previous` tag.
+
+### Why this bonus
+
+This directly addresses Kora Analytics’ original problem: a manual release could break the service and nobody would know until a customer complained. With the rollback step, a release that fails its health check is automatically reverted to the last working image, and the failed deployment is visible as a red GitHub Actions run.
+
+It also fits the single-host Docker Compose architecture without adding a new control plane, load balancer, or infrastructure tool.
+
+### Why not the other bonus options
+
+- **Terraform:** The challenge allows console provisioning, and infrastructure-as-code is covered separately in the `InfraBlueprint` challenge. Adding Terraform here would expand the scope beyond the deployment pipeline.
+- **CloudWatch `/health` alarm:** The project has CloudWatch EC2 status and CPU alarms, but they do not probe `/health` directly. They are supporting observability, not the bonus being claimed.
+
+### Limitations
+
+- The rollback is tag-based, not an immutable image digest.
+- The first deployment has no `:previous` image to restore.
+- Only health-check failures trigger rollback; a failure during `docker compose pull` or `up` exits earlier.
+- There is no workflow concurrency lock, so overlapping deployments could race.
+
+### Where to verify
+
+The rollback logic is in `.github/workflows/deploy.yml`, in the `Deploy via AWS SSM` step.
+
 ## Notes
 
 - The pipeline uses `:latest` plus a local `:previous` image tag for rollback.
