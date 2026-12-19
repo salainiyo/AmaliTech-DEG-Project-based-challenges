@@ -16,7 +16,7 @@ GitHub Actions
         v
 EC2 instance (eu-north-1, t3.micro)
   4. git pull deploy-ready repo
-  5. docker compose pull && docker compose up -d
+  5. docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
   6. curl http://localhost:80/health
         |-- ok   -> tag kept, previous image removed
         |-- fail -> restore :previous image and fail pipeline
@@ -41,7 +41,7 @@ docker compose up --build
 curl http://localhost:3000/health
 ```
 
-The app is also exposed on host port 80 by Compose: `curl http://localhost:80/health`.
+Locally Compose publishes only host port 3000. On the EC2 host, `docker-compose.prod.yml` adds host port 80 for the public endpoint.
 
 Tests:
 
@@ -55,7 +55,8 @@ npm test
 
 - `dev-ops/DeployReady/app/` - Node.js API and Jest/Supertest tests
 - `dev-ops/DeployReady/Dockerfile` - production image, runs as non-root `node` user
-- `dev-ops/DeployReady/docker-compose.yml` - service definition, port 80/3000 mappings, healthcheck, log rotation
+- `dev-ops/DeployReady/docker-compose.yml` - service definition, host port 3000, healthcheck, log rotation
+- `dev-ops/DeployReady/docker-compose.prod.yml` - production override that adds host port 80 on EC2
 - `.github/workflows/deploy.yml` (repository root) - test, build, push, SSM deploy, health check, rollback; the workflow targets the `dev-ops/DeployReady` app directory
 - `dev-ops/DeployReady/DEPLOYMENT.md` - AWS infrastructure and deployment details
 - `dev-ops/DeployReady/OBSERVABILITY.md` - logging, health checks, alerting, and failure playbook
@@ -68,5 +69,5 @@ Health endpoint: `http://13.62.99.56/health`
 
 - **AWS SSM over SSH for deploys**: no inbound SSH access is required for CI, and no private key is stored in GitHub Actions. SSH port 22 remains open only to the maintainer's IP for troubleshooting.
 - **Single image tag with previous-image rollback**: every release pushes `:latest`; the EC2 host tags the running image as `:previous` before pulling, allowing an immediate rollback if the post-deploy health check fails.
-- **Port 80 in Compose**: the security group only exposes HTTP (80) publicly, so Compose publishes host port 80 to the app's container port (3000), while also keeping host port 3000 for local use.
+- **Port 80 via production override**: the base Compose file publishes host port 3000 for local use, while EC2 deployments add `docker-compose.prod.yml` to publish host port 80 for the security group.
 - **Least-privilege pipeline IAM user**: the pipeline uses a dedicated IAM user allowed only to send the deployment command to this instance and read its invocation status.

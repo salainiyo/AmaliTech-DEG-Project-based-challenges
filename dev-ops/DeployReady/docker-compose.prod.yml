@@ -1,0 +1,4 @@
+services:
+  api:
+    ports:
+      - "80:${PORT:-3000}"

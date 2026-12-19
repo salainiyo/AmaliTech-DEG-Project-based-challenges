@@ -19,7 +19,7 @@ I chose EC2 because the assignment requires a virtual machine, Docker, a restric
 1. Launched an Ubuntu EC2 `t3.micro` instance with a public IPv4 address and the `kora-sg` security group.
 2. Installed Docker Engine and the Docker Compose plugin, and enabled Docker on boot.
 3. Attached an IAM instance profile with the AWS-managed `AmazonSSMManagedInstanceCore` policy so the SSM agent can receive deployment commands.
-4. Set the application port to 3000 in `.env` on the host (`PORT=3000`). Compose publishes host ports 80 and 3000 to the container.
+4. Set the application port to 3000 in `.env` on the host (`PORT=3000`). Locally, Compose publishes host port 3000. On EC2, the deploy workflow also applies `docker-compose.prod.yml`, which publishes host port 80 to the container for the public endpoint.
 
 ## 3. Docker and image pull
 
@@ -30,8 +30,8 @@ The GitHub Actions workflow (`.github/workflows/deploy.yml` at the repository ro
 3. Sends a shell script to the EC2 instance through AWS SSM `SendCommand` using the dedicated `deployready-pipeline` IAM user, whose only permissions are:
    - `ssm:SendCommand` on instance `i-00abc02ba6541fd69` and document `AWS-RunShellScript`
    - `ssm:GetCommandInvocation` to poll command status
-4. On the EC2 host, the script pulls the repository from GitHub, enters `dev-ops/DeployReady`, clears any cached GHCR credentials, pulls the public image anonymously via `docker compose pull`, tags the current image as `:previous`, runs `docker compose up -d`, then checks `http://localhost:80/health`.
-5. If the health check fails, it stops the stack, restores the `:previous` image tag, brings the stack back up, and fails the workflow.
+4. On the EC2 host, the script pulls the repository from GitHub, enters `dev-ops/DeployReady`, clears any cached GHCR credentials, pulls the public image anonymously via `docker compose -f docker-compose.yml -f docker-compose.prod.yml pull`, tags the current image as `:previous`, runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`, then checks `http://localhost:80/health`.
+5. If the health check fails, it stops the stack, restores the `:previous` image tag, brings the stack back up with the same Compose files, and fails the workflow.
 
 GitHub repository secrets used: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (dedicated pipeline user). No keys, `.env`, or `.pem` files are committed.
 
@@ -41,8 +41,8 @@ On the instance (via SSM Session Manager or SSH from the allowed IP):
 
 ```bash
 cd ~/deployready/dev-ops/DeployReady
-docker compose ps
-docker inspect --format '{{.State.Health.Status}}' $(docker compose ps -q api)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+docker inspect --format '{{.State.Health.Status}}' $(docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -q api)
 curl -i http://localhost:80/health
 ```
 
@@ -58,8 +58,8 @@ curl -i http://13.62.99.56/health
 
 ```bash
 cd ~/deployready/dev-ops/DeployReady
-docker compose logs -f api          # follow logs
-docker compose logs --tail=200 api  # recent logs
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f api          # follow logs
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=200 api  # recent logs
 ```
 
 Compose configures the `json-file` driver with `max-size: 10m` and `max-file: 3`, so logs are rotated automatically. See `OBSERVABILITY.md` for monitoring and failure playbook details.

@@ -90,6 +90,7 @@ jobs:
 
           # Enter the DeployReady challenge folder
           cd dev-ops/DeployReady
+          COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml"
 
           # 2. Ensure .env exists
           if [ ! -f .env ]; then
@@ -104,8 +105,8 @@ jobs:
 
           # 5. Pull and deploy
           export IMAGE_NAME=${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:latest
-          docker compose pull
-          docker compose up -d
+          docker compose $COMPOSE_FILES pull
+          docker compose $COMPOSE_FILES up -d
 
           # 6. Wait for app to boot
           sleep 5
@@ -113,10 +114,10 @@ jobs:
           # 7. Health Check & Rollback
           if ! curl -f -s http://localhost:80/health; then
             echo "Health check failed! Rolling back..."
-            docker compose down
+            docker compose $COMPOSE_FILES down
             docker rmi ${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:latest || true
             docker tag ${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:previous ${{ env.REGISTRY }}/${{ steps.meta.outputs.image_name }}:latest
-            docker compose up -d
+            docker compose $COMPOSE_FILES up -d
             echo "Rolled back to previous version."
             exit 1
           fi

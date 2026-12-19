@@ -3,7 +3,6 @@ services:
     build: .
     image: ${IMAGE_NAME:-kora-api:local}
     ports:
-      - "80:${PORT:-3000}"
       - "3000:${PORT:-3000}"
     environment:
       PORT: ${PORT:-3000}
