@@ -129,7 +129,7 @@ docker compose down
 
 ## Dashboard Walkthrough
 
-Screenshot placeholders are referenced below. See `docs/screenshots/README.md` for capture instructions.
+Screenshots below were captured from a live local run of the stack. See `docs/screenshots/README.md` for recapture instructions.
 
 ### Prometheus Targets
 
@@ -337,6 +337,6 @@ It shows the percentage of successful blackbox health probes for each service ov
 - [ ] Each rule has `summary` and `description` annotations.
 - [ ] README documents how each alert was tested.
 - [ ] Both log commands are documented with example output.
-- [ ] Screenshots are added under `docs/screenshots/` following `docs/screenshots/README.md`.
+- [x] Screenshots are added under `docs/screenshots/` following `docs/screenshots/README.md`.
 - [ ] Commit history shows progress over time.
 - [ ] GitHub repository is public.

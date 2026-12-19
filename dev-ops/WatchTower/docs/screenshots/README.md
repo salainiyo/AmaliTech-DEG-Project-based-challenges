@@ -7,7 +7,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Capture these screenshots and save them in this directory:
+The main README screenshots are committed in this directory. To recapture them, save the files here:
 
 1. `prometheus-targets.png`
    - Open http://localhost:9090/targets
@@ -41,4 +41,4 @@ Capture these screenshots and save them in this directory:
 
    - Capture the filtered error output.
 
-The main README already references the first three image files. Once added, the placeholder links will render automatically.
+The main README references the first three image files. Re-run these steps if the UI or dashboard layout changes.
