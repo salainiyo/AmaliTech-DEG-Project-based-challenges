@@ -65,6 +65,47 @@ services:
       start_period: 10s
     logging: *default-logging
 
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: ${PROMETHEUS_NAME:-prometheus}
+    hostname: ${PROMETHEUS_NAME:-prometheus}
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    depends_on:
+      - order-service
+      - tracking-service
+      - notification-service
+      - blackbox-exporter
+    networks:
+      - watchtower
+    restart: unless-stopped
+    logging: *default-logging
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: ${BLACKBOX_NAME:-blackbox-exporter}
+    hostname: ${BLACKBOX_NAME:-blackbox-exporter}
+    ports:
+      - "${BLACKBOX_PORT:-9115}:9115"
+    volumes:
+      - ./prometheus/blackbox.yml:/config/blackbox.yml:ro
+    command:
+      - --config.file=/config/blackbox.yml
+    networks:
+      - watchtower
+    restart: unless-stopped
+    logging: *default-logging
+
 networks:
   watchtower:
     driver: bridge
+
+volumes:
+  prometheus-data:
