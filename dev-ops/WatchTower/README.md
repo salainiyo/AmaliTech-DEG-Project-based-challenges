@@ -248,6 +248,15 @@ curl -s http://localhost:9090/api/v1/alerts | jq \
 
 Confirm `HighErrorRate` is `firing` for `order-service` with severity `warning`. Stop sending errors and confirm the alert resolves after the 5-minute window clears.
 
+### Validation results
+
+During a full local run of the stack:
+
+- Stopping `tracking-service` produced `ServiceDown` (`critical`) after about 1 minute and `ServiceNotScraping` (`warning`) after about 2 minutes.
+- Starting `tracking-service` cleared both of those alerts.
+- Sending the nested JSON payload loop to `order-service` produced `HighErrorRate` (`warning`) for `order-service`.
+- `promtool check rules` and `promtool test rules` both passed for all three alert rules.
+
 ## Logging
 
 All services use Docker Compose's `json-file` log driver with rotation (`max-size: 10m`, `max-file: 3`). Service startup and notification events are already emitted as JSON lines.
